@@ -8,7 +8,6 @@ Item {
     id: root
     property var catalog: []
     property var installed: []
-    property var scans: ({})
     property bool busy: false
     property bool loading: false
     property string loadMessage: ""
@@ -21,9 +20,7 @@ Item {
     property var selectedPlugin: null
     readonly property bool detailsOpen: details.opened
     signal refreshRequested()
-    // revision is the scanned commit, if any, for a remote check before installation.
     signal installRequested(string url, string revision, string warning)
-    signal scanRequested(string url)
     readonly property var categoryNames: {
         let names = []
         catalog.forEach(p => p.categories.forEach(c => { if (names.indexOf(c) < 0) names.push(c) }))
@@ -41,7 +38,6 @@ Item {
             return a.name.localeCompare(b.name)
         })
     }
-    readonly property var selectedScan: selectedPlugin ? scans[selectedPlugin.repo] : null
     function toggleCategory(category) {
         selectedCategories = selectedCategories.indexOf(category) >= 0 ? selectedCategories.filter(c => c !== category) : selectedCategories.concat([category])
     }
@@ -57,16 +53,8 @@ Item {
     }
     function install(plugin) {
         if (busy || isInstalled(plugin) || !plugin.installAvailable) return
-        const scan = scans[plugin.repo]
         const verified = plugin.verified ? plugin.verificationCommit || "" : ""
-        const warnings = []
-        if (scan?.verdict === "malicious") warnings.push("The source scan found serious warning patterns.")
-        if (scan?.complete === false || scan?.error) warnings.push("The source scan did not finish.")
-        if (!plugin.verified && !scan?.revision && !scan?.error) warnings.push("This listing has no verified commit or source scan.")
-        if (verified && scan?.revision && scan.revision !== verified)
-            warnings.push("The scanned commit differs from the verified marketplace listing.")
-        if (plugin.verified && !verified) warnings.push("The marketplace did not provide a verified commit.")
-        installRequested(plugin.repo, scan?.revision || verified, warnings.join(" "))
+        installRequested(plugin.repo, verified, verified ? "" : "This listing has no verified commit.")
     }
     function closeDetails() { details.close() }
     function focusSearch() { marketSearch.forceActiveFocus() }
@@ -194,7 +182,7 @@ Item {
                         Layout.fillWidth: true
                         UI.ActionButton { text: root.installLabel(card.modelData); primary: card.modelData.installAvailable && !root.isInstalled(card.modelData); implicitHeight: 32; enabled: !root.busy && card.modelData.installAvailable && !root.isInstalled(card.modelData); onClicked: root.install(card.modelData) }
                         UI.ActionButton { text: "Details"; implicitHeight: 32; onClicked: root.openDetails(card.modelData) }
-                        UI.ActionButton { text: "Scan"; implicitHeight: 32; enabled: !root.busy; onClicked: { root.openDetails(card.modelData); root.scanRequested(card.modelData.repo) } }
+                        UI.ActionButton { text: "Listing ↗"; implicitHeight: 32; onClicked: Qt.openUrlExternally(card.modelData.url) }
                         Item { Layout.fillWidth: true }
                     }
                 }
@@ -264,18 +252,10 @@ Item {
                     UI.Label { Layout.fillWidth: true; text: root.selectedPlugin?.verification || ""; color: UI.StudioTheme.muted; font.pixelSize: 12; wrapMode: Text.Wrap }
                     RowLayout {
                         UI.ActionButton { objectName: "marketInstall"; text: root.selectedPlugin ? root.installLabel(root.selectedPlugin) : "Install"; primary: true; enabled: !!root.selectedPlugin?.installAvailable && !root.busy && !root.isInstalled(root.selectedPlugin); onClicked: root.install(root.selectedPlugin) }
-                        UI.ActionButton { objectName: "marketScan"; text: root.busy && root.operation === "market_scan" && root.operationUrl === root.selectedPlugin?.repo ? "Scanning…" : "Scan for security risk"; enabled: !!root.selectedPlugin && !root.busy; onClicked: root.scanRequested(root.selectedPlugin.repo) }
-                        UI.ActionButton { text: "Website ↗"; onClicked: Qt.openUrlExternally(root.selectedPlugin.url) }
+                        UI.ActionButton { text: "Marketplace listing ↗"; onClicked: Qt.openUrlExternally(root.selectedPlugin.url) }
                     }
                     UI.Label { Layout.fillWidth: true; text: root.selectedPlugin?.installAvailable ? "Installed plugins start disabled. Enable them from My plugins when you're ready." : root.selectedPlugin?.installNote || "This listing requires manual setup. Open its website for instructions."; color: UI.StudioTheme.muted; font.pixelSize: 11; wrapMode: Text.Wrap }
-                    UI.Label { visible: !!root.selectedScan?.revision; Layout.fillWidth: true; text: "We check that the remote still matches this scan before installing. Omarchy fetches again, so installation can still receive a newer commit."; color: UI.StudioTheme.muted; font.pixelSize: 11; wrapMode: Text.Wrap }
                     UI.Label { Layout.fillWidth: true; text: root.selectedPlugin?.repo || ""; font.pixelSize: 11; color: UI.StudioTheme.muted; wrapMode: Text.WrapAnywhere }
-                    UI.Label { visible: !!root.selectedScan?.error; Layout.fillWidth: true; text: root.selectedScan?.error || ""; color: UI.StudioTheme.danger; wrapMode: Text.Wrap }
-                    UI.SecurityVerdict {
-                        visible: !!root.selectedScan?.verdict
-                        Layout.fillWidth: true
-                        scan: root.selectedScan?.verdict ? root.selectedScan : null
-                    }
                 }
             }
         }

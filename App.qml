@@ -22,11 +22,10 @@ Scope {
     }
     function verificationColor(plugin) {
         let state = verificationFor(plugin)?.state
-        return state === "verified" ? UI.StudioTheme.accent : state === "modified" ? UI.StudioTheme.risky
+        return state === "verified" ? UI.StudioTheme.accent : state === "modified" ? UI.StudioTheme.foreground
             : state === "different" ? UI.StudioTheme.warning : UI.StudioTheme.muted
     }
     property var marketplaceCatalog: []
-    property var marketplaceScans: ({})
     property alias marketView: marketplaceView
     property string communityMessage: ""
     property string communityOutput: ""
@@ -158,7 +157,7 @@ Scope {
         output = ""
         errors = ""
         failed = false
-        status = data.action === "list" ? "Reading your plugins…" : data.action === "market_scan" ? "Scanning repository source without running it…" : data.action === "check" ? "Checking updates and scanning changed files…" : "Working · " + data.action + "…"
+        status = data.action === "list" ? "Reading your plugins…" : data.action === "check" ? "Checking updates…" : "Working · " + data.action + "…"
         worker.command = ["python3", "-B", decodeURIComponent(Qt.resolvedUrl("backend.py").toString().replace(/^file:\/\//, "")), JSON.stringify(Object.assign({}, data, {stream: true}))]
         worker.running = true
     }
@@ -180,17 +179,9 @@ Scope {
         if (!p.managed) return "Local installation"
         return checks[p.id]?.message || "Not checked yet"
     }
-    function securityLabel(id) { return UI.StudioTheme.verdictText(checks[id]?.security) }
-    function securityColor(id) { return UI.StudioTheme.verdictColor(checks[id]?.security?.verdict) }
-    function securitySummary(id) {
-        let scan = checks[id]?.security
-        let reasons = scan?.verdict && scan.verdict !== "safe" ? (scan.reasons || []).map(r => "  •  " + r).join("\n") : ""
-        return id + " — " + securityLabel(id) + (reasons ? "\n" + reasons : "")
-    }
-    // Full scanned commits, so the backend can refuse code that changed after scanning.
-    function scannedRevisions(ids) {
+    function checkedRevisions(ids) {
         let revisions = {}
-        ids.forEach(id => { if (checks[id]?.security?.revision) revisions[id] = checks[id].security.revision })
+        ids.forEach(id => { if (checks[id]?.revision) revisions[id] = checks[id].revision })
         return revisions
     }
     function dialogTitle() {
@@ -210,8 +201,8 @@ Scope {
         if (dialogAction === "enable") return "Plugins run with your user account’s access inside the Omarchy shell. Enable this plugin only if you trust its source."
         if (dialogAction === "disable") return "This turns off the plugin’s functionality immediately. You can enable it again here."
         return "Update using Omarchy’s updater. Enabled plugins reload immediately.\n\n"
-            + pendingIds.map(id => securitySummary(id)).join("\n\n")
-            + "\n\nBefore updating, we stop if the remote no longer matches the scanned commit. Omarchy fetches again, so the final commit can still differ; any mismatch is reported in Activity."
+            + pendingIds.map(id => plugins.find(p => p.id === id)?.name || id).join("\n")
+            + "\n\nBefore updating, we stop if the remote no longer matches the reviewed commit. Omarchy fetches again, so the final commit can still differ; any mismatch is reported in Activity."
     }
     function finish(code) {
         operationProgress = null
@@ -219,20 +210,10 @@ Scope {
         try { data = JSON.parse(output) }
         catch (e) { log(errors || "The helper did not return a valid response (exit " + code + ").", true); return }
         if (!data.ok) {
-            if (request.action === "market_scan") {
-                let next = Object.assign({}, marketplaceScans)
-                next[request.url] = {error: data.error || "Scan unavailable. Try again."}
-                marketplaceScans = next
-            }
             log(data.error || "Operation failed.", true); return
         }
         let action = request.action
-        if (action === "market_scan") {
-            let next = Object.assign({}, marketplaceScans)
-            next[request.url] = data.security
-            marketplaceScans = next
-            log("Source scan finished · " + data.security.label, false)
-        } else if (action === "list") {
+        if (action === "list") {
             let retained = {}
             data.plugins.forEach(p => {
                 let old = plugins.find(previous => previous.id === p.id)
@@ -563,7 +544,6 @@ Scope {
                                         UI.Pill { visible: !row.modelData.firstParty; text: app.verificationFor(row.modelData)?.label || ""; ink: app.verificationColor(row.modelData); implicitHeight: 18 }
                                         UI.Label { visible: !!app.communityFor(row.modelData); Layout.fillWidth: true; text: app.communityText(row.modelData); color: UI.StudioTheme.foreground; font.pixelSize: 11; elide: Text.ElideRight; Accessible.name: "Marketplace hearts and GitHub stars: " + text }
                                         UI.Label { visible: !!app.checks[row.modelData.id]; Layout.fillWidth: true; text: app.checkLabel(row.modelData); color: app.checks[row.modelData.id]?.state === "error" ? UI.StudioTheme.danger : UI.StudioTheme.warning; font.pixelSize: 10; elide: Text.ElideRight }
-                                        UI.Label { visible: app.page === "updates"; Layout.fillWidth: true; text: app.securityLabel(row.modelData.id); color: app.securityColor(row.modelData.id); font.pixelSize: 11; elide: Text.ElideRight }
                                     }
                                     CheckBox {
                                         visible: app.uninstallMode && !row.modelData.firstParty
@@ -683,13 +663,6 @@ Scope {
                                     evidence: app.checks[app.selectedId]?.evidence ?? null
                                     legacyChanges: app.checks[app.selectedId]?.changes || ""
                                 }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    visible: app.checks[app.selectedId]?.state === "available"
-                                    spacing: 9
-                                    UI.Label { text: "AUTOMATIC CHECK"; color: UI.StudioTheme.muted; font.pixelSize: 9; font.letterSpacing: 1.5 }
-                                    UI.SecurityVerdict { Layout.fillWidth: true; scan: app.checks[app.selectedId]?.security ?? null }
-                                }
                                 UI.Label { visible: app.page === "updates"; Layout.fillWidth: true; text: app.selected?.remote || ""; color: UI.StudioTheme.foreground; font.pixelSize: 11; wrapMode: Text.WrapAnywhere }
                                 RowLayout {
                                     visible: app.page === "updates"
@@ -786,7 +759,6 @@ Scope {
                     Layout.fillHeight: true
                     catalog: app.marketplaceCatalog
                     installed: app.plugins
-                    scans: app.marketplaceScans
                     busy: app.busy
                     loading: communityWorker.running || (!app.communityFetchedAt && app.busy && app.request.action === "list")
                     loadMessage: app.communityMessage
@@ -797,7 +769,6 @@ Scope {
                         if (warning) app.confirmAction("marketInstall", {remote: url, revision: revision, warning: warning})
                         else app.execute({action: "install", url: url, revision: revision})
                     }
-                    onScanRequested: url => app.execute({action: "market_scan", url: url})
                 }
                 ListView {
                     visible: app.page === "activity"
@@ -924,7 +895,7 @@ Scope {
                             if (action === "marketInstall") app.execute({action: "install", url: app.dialogTarget.remote, revision: app.dialogTarget.revision})
                             else if (action === "install") app.execute({action: "install", url: installUrl.text})
                             else if (action === "remove_many") app.execute({action: "remove_many", ids: app.pendingIds.slice()})
-                            else if (action === "update" || action === "updateAll") app.execute({action: "update", ids: app.pendingIds, revisions: app.scannedRevisions(app.pendingIds)})
+                            else if (action === "update" || action === "updateAll") app.execute({action: "update", ids: app.pendingIds, revisions: app.checkedRevisions(app.pendingIds)})
                             else app.execute({action: action, id: app.dialogTarget.id})
                         }
                     }

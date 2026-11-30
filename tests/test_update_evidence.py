@@ -7,7 +7,6 @@ import unittest
 from unittest.mock import patch
 
 import backend
-import security_scan
 from update_evidence import collect, describe_commit
 
 
@@ -87,7 +86,7 @@ class Evidence(unittest.TestCase):
         self.assertIn("$(touch marker)", subject["description"])
         self.assertFalse((self.path / "marker").exists())
 
-    def test_description_failure_does_not_skip_security_scan(self):
+    def test_description_failure_preserves_update_revision(self):
         self.commit("Update")
         after = self.git("rev-parse", "HEAD")
         self.git("fetch", ".", "HEAD")
@@ -98,19 +97,11 @@ class Evidence(unittest.TestCase):
             if args == ("rev-parse", "HEAD"):
                 return self.before
             return real_git(path, *args, **kwargs)
-        with patch.object(backend, "clean_repo", return_value=self.path), patch.object(backend, "git", side_effect=git), patch.object(backend, "collect_update_evidence", side_effect=ValueError("Malformed description")), patch.object(backend, "scan", return_value={"verdict": "malicious"}) as scanner:
+        with patch.object(backend, "clean_repo", return_value=self.path), patch.object(backend, "git", side_effect=git), patch.object(backend, "collect_update_evidence", side_effect=ValueError("Malformed description")):
             result = backend.check_one({"id": "test.plugin"})
-        scanner.assert_called_once()
         self.assertEqual(result["state"], "available")
-        self.assertEqual(result["security"]["verdict"], "malicious")
+        self.assertEqual(result["revision"], after)
         self.assertIn("unavailable", result["evidence"]["limitations"][0])
-
-    def test_honest_labels_preserve_machine_verdicts(self):
-        self.assertEqual(security_scan.verdict([]), {"verdict": "safe", "label": "No warning patterns found", "reasons": []})
-        failed = security_scan.failed_report("a", "b", "timeout")
-        self.assertEqual(failed["verdict"], "risky")
-        self.assertEqual(failed["label"], "Check incomplete")
-        self.assertFalse(failed["complete"])
 
 
 if __name__ == "__main__":

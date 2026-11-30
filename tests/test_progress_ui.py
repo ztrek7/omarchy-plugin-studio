@@ -13,7 +13,7 @@ class ProgressUI(unittest.TestCase):
         source = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(prefix='plugin-studio-progress-ui-') as temporary:
             root = Path(temporary)
-            for name in ('App.qml', 'MarketplaceView.qml', 'security_scan.py', 'update_evidence.py'):
+            for name in ('App.qml', 'MarketplaceView.qml', 'update_evidence.py'):
                 shutil.copy2(source / name, root / name)
             shutil.copytree(source / 'ui', root / 'ui')
             shutil.copytree(source / 'tests', root / 'tests', ignore=shutil.ignore_patterns('__pycache__'))

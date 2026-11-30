@@ -67,7 +67,7 @@ App {
             changedVerification[verifiedPlugin.id] = Object.assign({}, savedVerification[verifiedPlugin.id], {state: "modified", label: "Local changes", dirty: true})
             app.verification = changedVerification
             app.assertThat(app.find(app.windowItem, "verificationBadge").text === "Local changes", "local changes badge is rendered")
-            app.assertThat(app.verificationColor(app.selected) === UI.StudioTheme.risky, "local changes use the caution color")
+            app.assertThat(app.verificationColor(app.selected) === UI.StudioTheme.foreground, "local changes use the caution color")
             app.assertThat(snapshotLabel.visible, "local changes can still show genuine verified snapshot evidence")
             app.assertThat(app.verificationFor(verifiedPlugin).state === "unknown", "stale modified badge is rejected after restoring clean files")
             app.plugins = savedPlugins
@@ -121,14 +121,11 @@ App {
             app.selectedId = "example.weather"
             app.confirmAction("update", app.selected)
             app.assertThat(app.pendingIds.length === 1 && app.pendingIds[0] === "example.weather", "individual update target")
-            app.assertThat(app.dialogMessage().indexOf("Review needed") >= 0 && app.dialogMessage().indexOf("administrator") >= 0, "individual confirmation includes verdict and reason")
             // Popup exercised in a separate render mode below; close before capture.
             app.confirmAction("updateAll", null)
             app.assertThat(app.pendingIds.length === 2, "batch update targets")
-            app.assertThat(app.dialogMessage().indexOf("Serious warning patterns") >= 0, "batch confirmation includes malicious verdict")
-            app.assertThat(app.dialogMessage().indexOf("downloads and runs") >= 0, "batch confirmation explains why")
-            let revisions = app.scannedRevisions(app.pendingIds)
-            app.assertThat(revisions["example.metrics"] === "9999999999999999999999999999999999999999", "updates carry the full scanned commit")
+            let revisions = app.checkedRevisions(app.pendingIds)
+            app.assertThat(revisions["example.metrics"] === "9999999999999999999999999999999999999999", "updates carry the full reviewed commit")
             // Closing via the popup's public parent overlay children keeps test hooks
             // out of the production controls.
             app.dialogAction = "install"
@@ -160,29 +157,7 @@ App {
             detailsToggle.clicked()
             app.assertThat(details.text.indexOf("2 older commit descriptions omitted") >= 0, "technical details disclose history limit")
             app.checks = savedChecks
-            app.assertThat(UI.StudioTheme.verdictText({verdict: "risky", complete: false}) === "⚠  Check incomplete", "incomplete scan has explicit label")
-            app.assertThat(UI.StudioTheme.verdictText({verdict: "malicious", complete: false}) === "✕  Serious warning patterns", "incomplete coverage never hides serious findings")
-            app.assertThat(!!app.find(app.windowItem, "securityVerdict"), "verdict is rendered")
-            app.assertThat(app.securityLabel("example.weather") === "⚠  Review needed", "risky verdict")
-            app.assertThat(app.securityLabel("example.metrics") === "✕  Serious warning patterns", "malicious verdict")
-            let where = app.find(app.windowItem, "securityWhereToggle")
-            app.assertThat(!!where && where.visible, "locations can be shown")
-            let truncated = Object.assign({}, savedChecks[app.selectedId].security, {omittedFindings: 3})
-            let truncatedChecks = Object.assign({}, savedChecks)
-            truncatedChecks[app.selectedId] = Object.assign({}, savedChecks[app.selectedId], {security: truncated})
-            app.checks = truncatedChecks
-            where.clicked()
-            let omitted = app.find(app.windowItem, "securityOmittedLocations")
-            app.assertThat(!!omitted && omitted.visible && omitted.text.indexOf("3 additional locations") === 0, "truncated locations are disclosed")
-            app.checks = savedChecks
-            app.assertThat(!omitted.visible, "changing scan collapses its location details")
-            app.checks = {"example.weather": {state: "available", security: {state: "no_flags"}}, "example.metrics": {state: "available", security: {verdict: "safe", label: "Safe", reasons: []}}}
-            app.assertThat(app.securityLabel("example.weather") === "⚠  Scan again", "an old-format scan never implies safety")
-            app.assertThat(app.securityLabel("example.metrics") === "✓  No warning patterns found", "safe verdict")
-            app.checks = {"example.weather": {state: "available", security: {verdict: "future"}}}
-            app.assertThat(app.securitySummary("example.weather").indexOf("Scan again") >= 0, "unknown scan format requests rescan without throwing")
             app.checks = {}
-            app.assertThat(app.securityLabel("example.weather") === "Not scanned", "missing scan never implies safety")
             app.assertThat(app.filtered.length === 0 && app.availableIds.length === 0, "unchecked plugins do not appear as updates")
             app.assertThat(!app.selected, "empty Updates page has no stale plugin details")
             app.assertThat(app.emptyMessage().indexOf("Click Check updates") >= 0, "unchecked state prompts a check")
@@ -231,34 +206,17 @@ App {
             let installedUrls = []
             let installedRevisions = []
             let warnings = []
-            let scannedUrls = []
             market.installRequested.connect(function(url, revision, warning) { installedUrls.push(url); installedRevisions.push(revision); warnings.push(warning) })
-            market.scanRequested.connect(function(url) { scannedUrls.push(url) })
             market.install(market.results[0])
             app.assertThat(installedUrls.length === 1 && installedUrls[0] === market.results[0].repo, "one click requests install without confirmation")
             app.assertThat(installedRevisions[0] === market.results[0].verificationCommit && !warnings[0], "verified install checks the listed commit")
-            let scanCache = {}
-            scanCache[market.results[0].repo] = {revision: "a".repeat(40), verdict: "malicious", label: "Serious warning patterns", reasons: []}
-            app.marketplaceScans = scanCache
-            market.install(market.results[0])
-            app.assertThat(installedRevisions[1] === "a".repeat(40), "marketplace install carries full scanned revision")
-            app.assertThat(app.dialogAction === "marketInstall" && warnings[1].includes("serious") && warnings[1].includes("differs"), "warn before installing this revision")
-            app.dismissDialog()
             market.install(app.marketplaceCatalog.find(p => p.id === "suite"))
-            app.assertThat(installedUrls.length === 2, "manual-only listings cannot be installed")
-            app.marketplaceScans = {}
+            app.assertThat(installedUrls.length === 1, "manual-only listings cannot be installed")
             const unverifiedListing = app.marketplaceCatalog.find(p => p.id === "unverified")
             market.install(unverifiedListing)
-            app.assertThat(warnings[2].includes("no verified commit"), "unreviewed install requests confirmation")
+            app.assertThat(warnings[1].includes("no verified commit"), "unreviewed install requests confirmation")
             app.dismissDialog()
-            app.marketplaceScans = { [unverifiedListing.repo]: {complete: false, revision: "b".repeat(40)} }
-            market.install(unverifiedListing)
-            app.assertThat(warnings[3].includes("did not finish"), "incomplete scan requests confirmation")
-            app.dismissDialog()
-            app.marketplaceScans = scanCache
             market.openDetails(market.results[0])
-            market.scanRequested(market.results[0].repo)
-            app.assertThat(scannedUrls.length === 1 && installedUrls.length === 4, "optional scan does not install")
             market.selectedCategories = []
             market.query = ""
             market.verifiedOnly = true

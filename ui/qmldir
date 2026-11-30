@@ -6,5 +6,4 @@ Filter 1.0 Filter.qml
 Toggle 1.0 Toggle.qml
 ScrollBar 1.0 ScrollBar.qml
 Tooltip 1.0 Tooltip.qml
-SecurityVerdict 1.0 SecurityVerdict.qml
 UpdateSummary 1.0 UpdateSummary.qml

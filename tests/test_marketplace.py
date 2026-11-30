@@ -56,7 +56,7 @@ class MarketplaceCounts(unittest.TestCase):
         result = self.match({'plugins': {'example.widget': {'hearts': 7}}})['example.widget']
         self.assertEqual((result['hearts'], result['stars']), (7, 12))
         self.assertEqual(result['remote'], self.installed[0]['remote'])
-        self.assertTrue(result['url'].startswith('https://plugins.omarchy.org/'))
+        self.assertEqual(result['url'], 'https://plugins.omarchy.org/plugin.html?id=example.widget')
 
     def test_same_id_from_different_repo_is_not_a_match(self):
         self.installed[0]['remote'] = 'https://github.com/other/widget'
@@ -120,6 +120,7 @@ class MarketplaceCounts(unittest.TestCase):
                            verificationCommit='a' * 40, upstreamObservedCommit='b' * 40, installAvailable=True,
                            previewImage='assets/img/plugins/example.webp')
         entry = marketplace.listings(self.catalog, {'plugins': {}})[0]
+        self.assertEqual(entry['url'], 'https://plugins.omarchy.org/plugin.html?id=example.widget')
         self.assertTrue(entry['verified'])
         self.assertTrue(entry['installAvailable'])
         self.assertEqual(entry['categories'], ['Appearance', 'System'])

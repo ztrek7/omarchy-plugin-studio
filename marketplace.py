@@ -57,6 +57,10 @@ def image_url(value):
     return url
 
 
+def listing_url(ident):
+    return "https://plugins.omarchy.org/plugin.html?id=" + quote(ident, safe="")
+
+
 def listings(catalog, stats):
     if not isinstance(catalog, dict) or not isinstance(catalog.get('plugins'), list):
         raise ValueError('Invalid public catalog')
@@ -92,7 +96,7 @@ def listings(catalog, stats):
                     stars=count(plugin.get('stars')), hearts=count(entry.get('hearts')) if isinstance(entry, dict) else None,
                     image=image_url(plugin.get('previewImage')), thumbnail=image_url(plugin.get('previewThumbnail') or plugin.get('previewImage')),
                     updated=str(plugin.get('repositoryUpdatedAt') or plugin.get('addedAt') or ''),
-                    url='https://plugins.omarchy.org/?q=' + quote(ident, safe=''))
+                    url=listing_url(ident))
         result.append(item)
     return result
 
@@ -145,7 +149,7 @@ def match_plugins(installed, catalog, stats):
         entry = hearts.get(match['id'], {'hearts': 0}) if isinstance(hearts, dict) else None
         result[item['id']] = {'remote': item['remote'], 'hearts': count(entry.get('hearts')) if isinstance(entry, dict) else None,
                               'stars': count(match.get('stars')), 'catalogId': match['id'],
-                              'url': 'https://plugins.omarchy.org/?q=' + quote(match['id'], safe=''),
+                              'url': listing_url(match['id']),
                               'catalogUpdated': catalog.get('generatedAt', ''),
                               'snapshotVerified': (match.get('verificationSnapshotStatus') == 'verified'
                                                    or match.get('verificationStatus') == 'verified')
@@ -186,7 +190,7 @@ def verification_badges(installed, engagement, available):
         result[item['id']] = {'state': state, 'label': label, 'message': message,
                               'remote': item.get('remote', ''), 'commit': commit, 'dirty': item.get('dirty'),
                               'snapshotCommit': snapshot if verified_snapshot else '',
-                              'url': ('https://plugins.omarchy.org/plugin.html?id=' + quote(entry['catalogId'], safe='')) if entry else ''}
+                              'url': listing_url(entry['catalogId']) if entry else ''}
     return result
 
 

@@ -9,11 +9,8 @@ import re
 import signal
 import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlparse
-import security_scan
-from security_scan import failed_report
 from update_evidence import collect as collect_update_evidence
 
 PLUGIN_ID = "io.github.ztrek7.plugin-studio"
@@ -215,12 +212,6 @@ def check_removal(item):
         raise OperationError("Unpublished commits found after refreshing the remote. Back up your local branches before removing this plugin.")
 
 
-def scan(path, before, after):
-    # A separate process bounds CPU time even while a pattern is matching.
-    return json.loads(run([sys.executable, "-B", str(Path(__file__).resolve()),
-                           "--scan-tree", str(path), before, after], timeout=35))
-
-
 def check_one(item):
     try:
         path = clean_repo(item)
@@ -229,44 +220,20 @@ def check_one(item):
         before = git(path, "rev-parse", "HEAD")
         after = git(path, "rev-parse", "FETCH_HEAD")
         if before == after:
-            return {"id": item["id"], "state": "current", "message": "Up to date", "revision": after[:8]}
+            return {"id": item["id"], "state": "current", "message": "Up to date", "revision": after}
         try:
             git(path, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD")
         except OperationError:
             raise OperationError("History has diverged. A fast-forward update is not possible.")
-        # Summary evidence is independent of the mandatory source scan.
         try:
             evidence = collect_update_evidence(git, path, before, after)
         except (OperationError, OSError, ValueError) as exc:
             evidence = {"baseRevision": before, "revision": after, "commits": [], "facts": [],
                         "limitations": ["Update descriptions unavailable. " + str(exc)], "statistics": ""}
-        try:
-            security = scan(path, before, after)
-        except (OperationError, OSError, ValueError) as exc:
-            security = failed_report(before, after, str(exc))
-        return {"id": item["id"], "state": "available", "message": "Update available", "revision": after[:8],
-                "evidence": evidence, "security": security}
+        return {"id": item["id"], "state": "available", "message": "Update available", "revision": after,
+                "evidence": evidence}
     except (OperationError, OSError) as exc:
         return {"id": item["id"], "state": "error", "message": str(exc)}
-
-
-def scan_repository(url):
-    """Assess repository source without checking out, enabling, or running it."""
-    with tempfile.TemporaryDirectory(prefix="plugin-studio-scan-") as temporary:
-        path = Path(temporary) / "repository"
-        try:
-            run(["git", "-c", "core.hooksPath=/dev/null", "clone", "--quiet", "--no-checkout", "--depth=1",
-                 "--", url, str(path)], timeout=90)
-        except OperationError as exc:
-            raise OperationError("Couldn't download the repository to scan it: " + str(exc).replace(" Refresh to verify its final state.", "")) from exc
-        revision = git(path, "rev-parse", "HEAD")
-        empty = git(path, "hash-object", "-t", "tree", "-w", "/dev/null")
-        try:
-            result = scan(path, empty, revision)
-        except (OperationError, OSError, ValueError) as exc:
-            result = failed_report("", revision, str(exc))
-        result.update(scope="installation", repository=url, baseRevision="")
-        return result
 
 
 def remote_head(url_or_path, *prefix):
@@ -275,10 +242,10 @@ def remote_head(url_or_path, *prefix):
     return output.split()[0] if output else ""
 
 
-def require_scanned(expected, actual):
-    """Reject a remote that already differs from the scanned commit before delegation."""
+def require_revision(expected, actual):
+    """Reject a remote that already differs from the reviewed commit before installation."""
     if expected and actual != expected:
-        raise OperationError("The remote no longer matches the reviewed commit. Scan the current version before installing.")
+        raise OperationError("The remote no longer matches the reviewed commit. Refresh and review the current version.")
 
 
 def verify_installed_revision(url, expected, previous_paths):
@@ -314,7 +281,6 @@ def perform(request, progress=None):
                       "completed": completed, "total": total, **details})
 
     report({"list": "Reading your plugins…", "install": "Installing plugin…",
-            "market_scan": "Downloading and scanning repository source…",
             "check": "Reading plugins to check…", "update": "Preparing updates…",
             "remove": "Checking plugin before uninstalling…",
             "enable": "Enabling plugin…", "disable": "Disabling plugin…"}.get(action, "Working…"))
@@ -324,21 +290,19 @@ def perform(request, progress=None):
         url = repository_url(str(request.get("url", "")).strip())
         expected = str(request.get("revision") or "")
         if expected:
-            require_scanned(expected, remote_head(url))
+            require_revision(expected, remote_head(url))
             previous_paths = set(PLUGINS.iterdir()) if PLUGINS.exists() else set()
         message = run(["omarchy", "plugin", "add", url, "--yes"], timeout=180)
         if expected:
             verify_installed_revision(url, expected, previous_paths)
         return {"message": redact_remote_urls(message)}
-    if action == "market_scan":
-        return {"security": scan_repository(repository_url(str(request.get("url", "")).strip()))}
     items = inventory()
     if action == "remove_many":
         return remove_many(request, items)
     if action == "check":
         target = request.get("id")
         selected = [lookup(items, target)] if target else [p for p in items if p["managed"]]
-        report("Checking updates and scanning changed files…", total=len(selected))
+        report("Checking updates…", total=len(selected))
         results = {}
         with ThreadPoolExecutor(max_workers=4) as pool:
             futures = {pool.submit(check_one, item): item for item in selected}
@@ -368,7 +332,7 @@ def perform(request, progress=None):
             raise OperationError("Select at least one plugin to update.")
         revisions = request.get("revisions") or {}
         if not isinstance(revisions, dict):
-            raise OperationError("Invalid scanned revisions.")
+            raise OperationError("Invalid update revisions.")
         selected = [lookup(items, i) for i in dict.fromkeys(ids)]
         selected.sort(key=lambda p: p["id"] == PLUGIN_ID)
         results = []
@@ -378,9 +342,9 @@ def perform(request, progress=None):
             try:
                 path = clean_repo(item)
                 expected = str(revisions.get(item["id"]) or "")
-                # Omarchy's updater fetches origin HEAD again. Stop if it moved since the scan.
+                # Omarchy's updater fetches origin HEAD again. Stop if it moved since the update check.
                 if expected:
-                    require_scanned(expected, remote_head("origin", "-C", str(path)))
+                    require_revision(expected, remote_head("origin", "-C", str(path)))
                 message = run(["omarchy", "plugin", "update", item["id"], "--yes"], timeout=180)
                 if expected:
                     try:
@@ -389,7 +353,7 @@ def perform(request, progress=None):
                         raise OperationError("The update command completed, but the installed commit could not be verified. "
                                              "Check this plugin again. " + str(exc)) from exc
                     if actual != expected:
-                        raise OperationError("The plugin was already updated, but the installed commit differs from the scanned one. "
+                        raise OperationError("The plugin was already updated, but the installed commit differs from the reviewed one. "
                                              "Check this plugin again.")
                 results.append({"id": item["id"], "ok": True, "message": redact_remote_urls(message)})
             except (OperationError, OSError) as exc:
@@ -426,7 +390,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 5 and sys.argv[1] == "--scan-tree":
-        print(json.dumps(security_scan.scan(git, Path(sys.argv[2]), sys.argv[3], sys.argv[4])))
-    else:
-        sys.exit(main())
+    sys.exit(main())

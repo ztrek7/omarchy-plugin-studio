@@ -22,10 +22,6 @@ QtObject {
     // Some themes use a dark gray as their urgent color; never let warnings fade into the background.
     readonly property color danger: root.readable(Omarchy.Color.urgent)
     readonly property color warning: Omarchy.Color.accent
-    // Scan verdicts. Themes may be monochrome, so the UI pairs these with icons.
-    readonly property color safe: Omarchy.Color.accent
-    readonly property color risky: Omarchy.Color.foreground
-    readonly property color malicious: root.danger
     readonly property color muted: root.mix(root.background, root.foreground, 0.72)
     readonly property color surface: root.mix(root.background, root.foreground, 0.035)
     readonly property color hover: root.mix(root.background, root.foreground, 0.08)
@@ -34,15 +30,6 @@ QtObject {
     readonly property color accentHover: root.mix(root.accent, root.foreground, 0.18)
     readonly property color accentText: root.contrast(root.accent)
     readonly property color scrim: Qt.rgba(root.background.r, root.background.g, root.background.b, 0.72)
-    function verdictColor(verdict) {
-        return verdict === "malicious" ? root.malicious : verdict === "safe" ? root.safe : root.risky
-    }
-    function verdictText(scan) {
-        if (!scan) return "Not scanned"
-        if (scan.verdict !== "malicious" && scan.complete === false) return "⚠  Check incomplete"
-        let labels = {safe: "✓  No warning patterns found", risky: "⚠  Review needed", malicious: "✕  Serious warning patterns"}
-        return labels[scan.verdict] || "⚠  Scan again"
-    }
     function mix(a, b, fraction) {
         return Qt.rgba(a.r + (b.r - a.r) * fraction, a.g + (b.g - a.g) * fraction, a.b + (b.b - a.b) * fraction, 1)
     }

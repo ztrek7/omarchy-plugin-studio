@@ -112,7 +112,7 @@
       "id": "io.github.ztrek7.plugin-studio",
       "name": "Plugin Studio",
       "description": "Browse, install, and update Omarchy plugins.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "author": "ztrek7",
       "kinds": [
         "panel",
@@ -154,34 +154,7 @@
     "example.weather": {
       "state": "available",
       "message": "Update available",
-      "revision": "6666666",
-      "security": {
-        "version": 4,
-        "verdict": "risky",
-        "label": "Review needed",
-        "reasons": [
-          "References administrator commands (sudo, pkexec, or doas). (scripts/setup-radar.sh, line 12)"
-        ],
-        "baseRevision": "1111111111111111111111111111111111111111",
-        "revision": "6666666666666666666666666666666666666666",
-        "scannedAt": "2026-09-09T18:30:00Z",
-        "filesScanned": 2,
-        "filesChanged": 2,
-        "assetsRecognized": 0,
-        "complete": true,
-        "limitations": [],
-        "omittedFindings": 0,
-        "findings": [
-          {
-            "rule": "privilege",
-            "verdict": "risky",
-            "title": "Administrator access",
-            "path": "scripts/setup-radar.sh",
-            "line": 12,
-            "context": "application"
-          }
-        ]
-      },
+      "revision": "6666666666666666666666666666666666666666",
       "evidence": {
         "baseRevision": "1111111111111111111111111111111111111111",
         "revision": "6666666666666666666666666666666666666666",
@@ -217,45 +190,7 @@
     "example.metrics": {
       "state": "available",
       "message": "Update available",
-      "revision": "9999999",
-      "security": {
-        "version": 4,
-        "verdict": "malicious",
-        "label": "Serious warning patterns",
-        "reasons": [
-          "Matches a command that downloads and runs a script immediately. (scripts/metrics.sh, line 8)",
-          "Contains compiled or binary files that can't be checked. (bin/helper)"
-        ],
-        "baseRevision": "7777777777777777777777777777777777777777",
-        "revision": "9999999999999999999999999999999999999999",
-        "scannedAt": "2026-09-09T18:30:00Z",
-        "filesScanned": 1,
-        "filesChanged": 2,
-        "assetsRecognized": 0,
-        "complete": false,
-        "limitations": [
-          "Binary or non-UTF-8 contents were not checked."
-        ],
-        "omittedFindings": 0,
-        "findings": [
-          {
-            "rule": "download_execute",
-            "verdict": "malicious",
-            "title": "Runs a downloaded script",
-            "path": "scripts/metrics.sh",
-            "line": 8,
-            "context": "application"
-          },
-          {
-            "rule": "unreadable",
-            "verdict": "risky",
-            "title": "Binary file",
-            "path": "bin/helper",
-            "line": 0,
-            "context": "application"
-          }
-        ]
-      },
+      "revision": "9999999999999999999999999999999999999999",
       "evidence": {
         "baseRevision": "7777777777777777777777777777777777777777",
         "revision": "9999999999999999999999999999999999999999",
@@ -284,13 +219,13 @@
       "remote": "https://example.org/plugins/forecast",
       "hearts": 24,
       "stars": 138,
-      "url": "https://plugins.omarchy.org/?q=example.weather"
+      "url": "https://plugins.omarchy.org/plugin.html?id=example.weather"
     },
     "example.metrics": {
       "remote": "https://example.org/plugins/metrics",
       "hearts": null,
       "stars": 0,
-      "url": "https://plugins.omarchy.org/?q=example.metrics"
+      "url": "https://plugins.omarchy.org/plugin.html?id=example.metrics"
     }
   },
   "catalog": [
@@ -313,7 +248,7 @@
       "thumbnail": "",
       "image": "",
       "updated": "2026-09-10",
-      "url": "https://plugins.omarchy.org/?q=weather",
+      "url": "https://plugins.omarchy.org/plugin.html?id=weather",
       "verification": "Marketplace checks passed for the listed commit. Not a security audit.",
       "installNote": "",
       "verificationCommit": "1111111111111111111111111111111111111111"
@@ -337,7 +272,7 @@
       "thumbnail": "",
       "image": "",
       "updated": "2026-09-10",
-      "url": "https://plugins.omarchy.org/?q=wallpaper",
+      "url": "https://plugins.omarchy.org/plugin.html?id=wallpaper",
       "verification": "Marketplace checks passed for the listed commit. Not a security audit.",
       "installNote": "",
       "verificationCommit": "2222222222222222222222222222222222222222"
@@ -362,7 +297,7 @@
       "thumbnail": "",
       "image": "",
       "updated": "2026-09-10",
-      "url": "https://plugins.omarchy.org/?q=dock",
+      "url": "https://plugins.omarchy.org/plugin.html?id=dock",
       "verification": "Marketplace checks passed for the listed commit. Not a security audit.",
       "installNote": "",
       "verificationCommit": "3333333333333333333333333333333333333333"
@@ -386,7 +321,7 @@
       "thumbnail": "",
       "image": "",
       "updated": "2026-09-10",
-      "url": "https://plugins.omarchy.org/?q=notes",
+      "url": "https://plugins.omarchy.org/plugin.html?id=notes",
       "verification": "Marketplace checks passed for the listed commit. Not a security audit.",
       "installNote": "",
       "verificationCommit": "4444444444444444444444444444444444444444"
@@ -410,7 +345,7 @@
       "thumbnail": "",
       "image": "",
       "updated": "2026-09-10",
-      "url": "https://plugins.omarchy.org/?q=unverified",
+      "url": "https://plugins.omarchy.org/plugin.html?id=unverified",
       "verification": "The marketplace has no current verification for this listing.",
       "installNote": ""
     },
@@ -433,7 +368,7 @@
       "thumbnail": "",
       "image": "",
       "updated": "2026-09-10",
-      "url": "https://plugins.omarchy.org/?q=suite",
+      "url": "https://plugins.omarchy.org/plugin.html?id=suite",
       "verification": "The marketplace has no current verification for this listing.",
       "installNote": "Manual setup required"
     }

@@ -28,9 +28,9 @@ Choose **Settings** in the sidebar to change the opening page or whether Marketp
 
 **Verified** means the installed checkout matched the marketplace’s reviewed commit and passed the local file checks at the last refresh. **Differs from verified** means the commits differ. **Local changes** means the installed files have edits. A local copy without Git history can show **Verification unknown**.
 
-Plugin Studio fetches the catalog and preview images from `plugins.omarchy.org` and popularity counts from `api.omarchyplugins.com`. It matches them to your plugins locally. Update checks contact your plugins’ Git remotes when requested. Source scans run locally and flag patterns for inspection. Plugins you enable run with your user account’s permissions.
+Plugin Studio fetches the catalog and preview images from `plugins.omarchy.org` and popularity counts from `api.omarchyplugins.com`. It matches them to your plugins locally. Update checks contact your plugins’ Git remotes when requested. Plugins you enable run with your user account’s permissions.
 
-New installations start disabled. Plugin Studio asks for confirmation if a listing has neither a verified commit nor a scan, if the scan is incomplete or flags serious warnings, or if the scanned commit differs from the verified one. Review an update’s incoming commits, changed files, and scan results before installing. Omarchy fetches again during an update. If the remote changes during that fetch, an enabled plugin can reload the newer commit before Plugin Studio reports the mismatch. Built-in plugins update with Omarchy.
+New installations start disabled. Plugin Studio asks for confirmation if a listing has no verified commit. Review the incoming commits and changed files before updating. Omarchy fetches again during an update. If the remote changes during that fetch, an enabled plugin can reload the newer commit before Plugin Studio reports the mismatch. Built-in plugins update with Omarchy.
 
 ## Development
 

@@ -1,4 +1,4 @@
-"""Regression checks for scan/install races and malformed inventory metadata."""
+"""Regression checks for revision/install races and malformed inventory metadata."""
 
 import json
 from pathlib import Path
@@ -27,7 +27,7 @@ class RevisionVerification(unittest.TestCase):
         (self.source / "Widget.qml").write_text("initial\n")
         self.git(self.source, "add", ".")
         self.git(self.source, "commit", "-m", "Initial")
-        self.scanned = self.git(self.source, "rev-parse", "HEAD")
+        self.reviewed = self.git(self.source, "rev-parse", "HEAD")
         patcher = patch.object(backend, "PLUGINS", self.plugins)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -43,7 +43,7 @@ class RevisionVerification(unittest.TestCase):
         return path
 
     def advance(self):
-        (self.source / "Widget.qml").write_text("changed after scan\n")
+        (self.source / "Widget.qml").write_text("changed after review\n")
         self.git(self.source, "commit", "-am", "Changed")
 
     def install(self, add):
@@ -58,10 +58,10 @@ class RevisionVerification(unittest.TestCase):
                 return "Added plugin"
             return original_run(args, **kwargs)
 
-        with patch.object(backend, "remote_head", return_value=self.scanned), \
+        with patch.object(backend, "remote_head", return_value=self.reviewed), \
                 patch.object(backend, "run", side_effect=run):
             try:
-                return backend.perform({"action": "install", "url": self.url, "revision": self.scanned})
+                return backend.perform({"action": "install", "url": self.url, "revision": self.reviewed})
             finally:
                 self.assertEqual(len(commands), 1)
 
@@ -84,7 +84,7 @@ class RevisionVerification(unittest.TestCase):
         self.advance()
         with self.assertRaisesRegex(backend.OperationError, "was added.*differs from the reviewed one"):
             self.install(lambda: self.clone("test.new"))
-        self.assertEqual(self.git(existing, "rev-parse", "HEAD"), self.scanned)
+        self.assertEqual(self.git(existing, "rev-parse", "HEAD"), self.reviewed)
         self.assertTrue((self.plugins / "test.new").is_dir())
 
     def test_existing_matching_repository_cannot_count_as_new_install(self):
@@ -115,18 +115,18 @@ class RevisionVerification(unittest.TestCase):
                 patch.object(backend, "clean_repo", return_value=path), \
                 patch.object(backend, "remote_head", return_value=revision), \
                 patch.object(backend, "run", return_value="Updated"), \
-                patch.object(backend, "git", return_value=self.scanned):
+                patch.object(backend, "git", return_value=self.reviewed):
             return backend.perform({"action": "update", "ids": [item["id"]],
                                     "revisions": {item["id"]: revision}})["results"][0]
 
-    def test_update_matching_scanned_commit_succeeds(self):
-        self.assertTrue(self.update(self.scanned)["ok"])
+    def test_update_matching_reviewed_commit_succeeds(self):
+        self.assertTrue(self.update(self.reviewed)["ok"])
 
     def test_update_mismatch_is_failed_activity_with_already_updated_warning(self):
         result = self.update("f" * 40)
         self.assertFalse(result["ok"])
         self.assertIn("already updated", result["message"])
-        self.assertIn("differs from the scanned one", result["message"])
+        self.assertIn("differs from the reviewed one", result["message"])
 
 
 class ManifestInventory(unittest.TestCase):
