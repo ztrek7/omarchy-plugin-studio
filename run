@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$(readlink -f -- "$0")")"
+
+# The shared theme now imports qs.Commons internally. In this standalone
+# window, qs normally resolves relative to Plugin Studio instead of Omarchy.
+# Expose the installed shell namespace only to this child process.
+import_root="${XDG_RUNTIME_DIR:-/run/user/$UID}/plugin-studio-qml"
+if [[ -L $import_root || ( -e $import_root && ( ! -d $import_root || ! -O $import_root ) ) ]]; then
+  echo "Plugin Studio: unsafe QML import directory: $import_root" >&2
+  exit 1
+fi
+mkdir -p -m 700 -- "$import_root"
+if [[ ! -L $import_root/qs || $(readlink -- "$import_root/qs") != /usr/share/omarchy/shell ]]; then
+  ln -sfnT -- /usr/share/omarchy/shell "$import_root/qs"
+fi
+export QML_IMPORT_PATH="$import_root${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+exec quickshell -n -p "$PWD/App.qml" "$@"

@@ -1,0 +1,483 @@
+{
+  "plugins": [
+    {
+      "id": "omarchy.audio",
+      "name": "Audio",
+      "description": "Output, input, and volume controls, right where you need them.",
+      "version": "1.0.0",
+      "author": "Omarchy",
+      "kinds": [
+        "bar-widget"
+      ],
+      "enabled": true,
+      "canDisable": true,
+      "firstParty": true,
+      "managed": false,
+      "path": "",
+      "remote": "",
+      "dirty": null
+    },
+    {
+      "id": "omarchy.bluetooth",
+      "name": "Bluetooth",
+      "description": "Connect your headphones and other Bluetooth devices.",
+      "version": "1.0.0",
+      "author": "Omarchy",
+      "kinds": [
+        "bar-widget"
+      ],
+      "enabled": true,
+      "canDisable": true,
+      "firstParty": true,
+      "managed": false,
+      "path": "",
+      "remote": "",
+      "dirty": null
+    },
+    {
+      "id": "omarchy.clock",
+      "name": "Clock",
+      "description": "A little perspective on your day.",
+      "version": "1.0.0",
+      "author": "Omarchy",
+      "kinds": [
+        "bar-widget"
+      ],
+      "enabled": true,
+      "canDisable": true,
+      "firstParty": true,
+      "managed": false,
+      "path": "",
+      "remote": "",
+      "dirty": null
+    },
+    {
+      "id": "example.focus",
+      "name": "Focus timer",
+      "description": "A quiet timer for uninterrupted work.",
+      "version": "1.2.0",
+      "author": "Example author",
+      "kinds": [
+        "bar-widget"
+      ],
+      "enabled": false,
+      "canDisable": true,
+      "firstParty": false,
+      "managed": true,
+      "path": "",
+      "remote": "https://example.org/plugins/focus",
+      "revision": "3333333",
+      "commit": "3333333333333333333333333333333333333333",
+      "dirty": false
+    },
+    {
+      "id": "example.weather",
+      "name": "Forecast",
+      "description": "Current conditions and a five-day forecast.",
+      "version": "2.1.0",
+      "author": "Example author",
+      "kinds": [
+        "bar-widget",
+        "panel"
+      ],
+      "enabled": true,
+      "canDisable": true,
+      "firstParty": false,
+      "managed": true,
+      "path": "",
+      "remote": "https://example.org/plugins/forecast",
+      "revision": "1111111",
+      "commit": "1111111111111111111111111111111111111111",
+      "dirty": false
+    },
+    {
+      "id": "omarchy.media",
+      "name": "Media",
+      "description": "Playback controls for whatever is on.",
+      "version": "1.0.0",
+      "author": "Omarchy",
+      "kinds": [
+        "service",
+        "bar-widget"
+      ],
+      "enabled": false,
+      "canDisable": true,
+      "firstParty": true,
+      "managed": false,
+      "path": "",
+      "remote": "",
+      "dirty": null
+    },
+    {
+      "id": "io.github.ztrek7.plugin-studio",
+      "name": "Plugin Studio",
+      "description": "Browse, install, and update Omarchy plugins.",
+      "version": "0.2.0",
+      "author": "ztrek7",
+      "kinds": [
+        "panel",
+        "bar-widget"
+      ],
+      "enabled": true,
+      "canDisable": true,
+      "firstParty": false,
+      "managed": false,
+      "path": "",
+      "remote": "",
+      "dirty": null
+    },
+    {
+      "id": "example.metrics",
+      "name": "System metrics",
+      "description": "Keep an eye on your machine.",
+      "version": "1.3.2",
+      "author": "Example author",
+      "kinds": [
+        "bar-widget"
+      ],
+      "enabled": true,
+      "canDisable": true,
+      "firstParty": false,
+      "managed": true,
+      "path": "",
+      "remote": "https://example.org/plugins/metrics",
+      "revision": "7777777",
+      "commit": "7777777777777777777777777777777777777777",
+      "dirty": false
+    }
+  ],
+  "checks": {
+    "example.focus": {
+      "state": "current",
+      "message": "Up to date"
+    },
+    "example.weather": {
+      "state": "available",
+      "message": "Update available",
+      "revision": "6666666",
+      "security": {
+        "version": 4,
+        "verdict": "risky",
+        "label": "Review needed",
+        "reasons": [
+          "References administrator commands (sudo, pkexec, or doas). (scripts/setup-radar.sh, line 12)"
+        ],
+        "baseRevision": "1111111111111111111111111111111111111111",
+        "revision": "6666666666666666666666666666666666666666",
+        "scannedAt": "2026-09-09T18:30:00Z",
+        "filesScanned": 2,
+        "filesChanged": 2,
+        "assetsRecognized": 0,
+        "complete": true,
+        "limitations": [],
+        "omittedFindings": 0,
+        "findings": [
+          {
+            "rule": "privilege",
+            "verdict": "risky",
+            "title": "Administrator access",
+            "path": "scripts/setup-radar.sh",
+            "line": 12,
+            "context": "application"
+          }
+        ]
+      },
+      "evidence": {
+        "baseRevision": "1111111111111111111111111111111111111111",
+        "revision": "6666666666666666666666666666666666666666",
+        "source": "Incoming commit messages · author descriptions, not verified behavior",
+        "commits": [
+          {
+            "revision": "6666666666666666666666666666666666666666",
+            "subject": "fix: Refresh the forecast after reconnecting",
+            "kind": "Fix",
+            "description": "Refresh the forecast after reconnecting",
+            "breaking": false,
+            "truncated": false
+          },
+          {
+            "revision": "5555555555555555555555555555555555555555",
+            "subject": "feat: Add distinct icons for rain and snow",
+            "kind": "Feature",
+            "description": "Add distinct icons for rain and snow",
+            "breaking": false,
+            "truncated": false
+          }
+        ],
+        "commitCount": 2,
+        "omittedCommits": 0,
+        "facts": [
+          "Version 2.1.0 → 2.1.1"
+        ],
+        "limitations": [],
+        "fileCount": 2,
+        "statistics": "Panel.qml | 24 +++++++++---\n2 files changed"
+      }
+    },
+    "example.metrics": {
+      "state": "available",
+      "message": "Update available",
+      "revision": "9999999",
+      "security": {
+        "version": 4,
+        "verdict": "malicious",
+        "label": "Serious warning patterns",
+        "reasons": [
+          "Matches a command that downloads and runs a script immediately. (scripts/metrics.sh, line 8)",
+          "Contains compiled or binary files that can't be checked. (bin/helper)"
+        ],
+        "baseRevision": "7777777777777777777777777777777777777777",
+        "revision": "9999999999999999999999999999999999999999",
+        "scannedAt": "2026-09-09T18:30:00Z",
+        "filesScanned": 1,
+        "filesChanged": 2,
+        "assetsRecognized": 0,
+        "complete": false,
+        "limitations": [
+          "Binary or non-UTF-8 contents were not checked."
+        ],
+        "omittedFindings": 0,
+        "findings": [
+          {
+            "rule": "download_execute",
+            "verdict": "malicious",
+            "title": "Runs a downloaded script",
+            "path": "scripts/metrics.sh",
+            "line": 8,
+            "context": "application"
+          },
+          {
+            "rule": "unreadable",
+            "verdict": "risky",
+            "title": "Binary file",
+            "path": "bin/helper",
+            "line": 0,
+            "context": "application"
+          }
+        ]
+      },
+      "evidence": {
+        "baseRevision": "7777777777777777777777777777777777777777",
+        "revision": "9999999999999999999999999999999999999999",
+        "source": "Incoming commit messages · author descriptions, not verified behavior",
+        "commits": [
+          {
+            "revision": "9999999999999999999999999999999999999999",
+            "subject": "fix: Correct memory totals in the panel",
+            "kind": "Fix",
+            "description": "Correct memory totals in the panel",
+            "breaking": false,
+            "truncated": false
+          }
+        ],
+        "commitCount": 1,
+        "omittedCommits": 0,
+        "facts": [],
+        "limitations": [],
+        "fileCount": 2,
+        "statistics": "9999999 Improve memory reporting"
+      }
+    }
+  },
+  "engagement": {
+    "example.weather": {
+      "remote": "https://example.org/plugins/forecast",
+      "hearts": 24,
+      "stars": 138,
+      "url": "https://plugins.omarchy.org/?q=example.weather"
+    },
+    "example.metrics": {
+      "remote": "https://example.org/plugins/metrics",
+      "hearts": null,
+      "stars": 0,
+      "url": "https://plugins.omarchy.org/?q=example.metrics"
+    }
+  },
+  "catalog": [
+    {
+      "id": "weather",
+      "name": "Weather radar",
+      "stars": 240,
+      "hearts": 70,
+      "categories": [
+        "System"
+      ],
+      "verified": true,
+      "installAvailable": true,
+      "repo": "https://github.com/example/weather",
+      "repoKey": "github.com/example/weather",
+      "description": "See recent radar images.",
+      "author": "Example author",
+      "version": "1.0",
+      "tags": [],
+      "thumbnail": "",
+      "image": "",
+      "updated": "2026-09-10",
+      "url": "https://plugins.omarchy.org/?q=weather",
+      "verification": "Marketplace checks passed for the listed commit. Not a security audit.",
+      "installNote": "",
+      "verificationCommit": "1111111111111111111111111111111111111111"
+    },
+    {
+      "id": "wallpaper",
+      "name": "Wallpaper explorer",
+      "stars": 540,
+      "hearts": 45,
+      "categories": [
+        "Appearance"
+      ],
+      "verified": true,
+      "installAvailable": true,
+      "repo": "https://github.com/example/wallpaper",
+      "repoKey": "github.com/example/wallpaper",
+      "description": "Browse wallpapers and change the desktop background.",
+      "author": "Example author",
+      "version": "1.0",
+      "tags": [],
+      "thumbnail": "",
+      "image": "",
+      "updated": "2026-09-10",
+      "url": "https://plugins.omarchy.org/?q=wallpaper",
+      "verification": "Marketplace checks passed for the listed commit. Not a security audit.",
+      "installNote": "",
+      "verificationCommit": "2222222222222222222222222222222222222222"
+    },
+    {
+      "id": "dock",
+      "name": "Desktop dock",
+      "stars": 110,
+      "hearts": 98,
+      "categories": [
+        "Appearance",
+        "System"
+      ],
+      "verified": true,
+      "installAvailable": true,
+      "repo": "https://github.com/example/dock",
+      "repoKey": "github.com/example/dock",
+      "description": "Launch applications from a dock.",
+      "author": "Example author",
+      "version": "1.0",
+      "tags": [],
+      "thumbnail": "",
+      "image": "",
+      "updated": "2026-09-10",
+      "url": "https://plugins.omarchy.org/?q=dock",
+      "verification": "Marketplace checks passed for the listed commit. Not a security audit.",
+      "installNote": "",
+      "verificationCommit": "3333333333333333333333333333333333333333"
+    },
+    {
+      "id": "notes",
+      "name": "Quick notes",
+      "stars": 800,
+      "hearts": 125,
+      "categories": [
+        "Productivity"
+      ],
+      "verified": true,
+      "installAvailable": true,
+      "repo": "https://github.com/example/notes",
+      "repoKey": "github.com/example/notes",
+      "description": "Keep short notes in the bar.",
+      "author": "Example author",
+      "version": "1.0",
+      "tags": [],
+      "thumbnail": "",
+      "image": "",
+      "updated": "2026-09-10",
+      "url": "https://plugins.omarchy.org/?q=notes",
+      "verification": "Marketplace checks passed for the listed commit. Not a security audit.",
+      "installNote": "",
+      "verificationCommit": "4444444444444444444444444444444444444444"
+    },
+    {
+      "id": "unverified",
+      "name": "Experimental widgets",
+      "stars": 900,
+      "hearts": 500,
+      "categories": [
+        "System"
+      ],
+      "verified": false,
+      "installAvailable": true,
+      "repo": "https://github.com/example/unverified",
+      "repoKey": "github.com/example/unverified",
+      "description": "Try additional bar widgets.",
+      "author": "Example author",
+      "version": "1.0",
+      "tags": [],
+      "thumbnail": "",
+      "image": "",
+      "updated": "2026-09-10",
+      "url": "https://plugins.omarchy.org/?q=unverified",
+      "verification": "The marketplace has no current verification for this listing.",
+      "installNote": ""
+    },
+    {
+      "id": "suite",
+      "name": "Desktop suite",
+      "stars": null,
+      "hearts": null,
+      "categories": [
+        "Appearance"
+      ],
+      "verified": false,
+      "installAvailable": false,
+      "repo": "https://github.com/example/suite",
+      "repoKey": "github.com/example/suite",
+      "description": "Install a collection of desktop widgets.",
+      "author": "Example author",
+      "version": "1.0",
+      "tags": [],
+      "thumbnail": "",
+      "image": "",
+      "updated": "2026-09-10",
+      "url": "https://plugins.omarchy.org/?q=suite",
+      "verification": "The marketplace has no current verification for this listing.",
+      "installNote": "Manual setup required"
+    }
+  ],
+  "verification": {
+    "example.focus": {
+      "remote": "https://example.org/plugins/focus",
+      "commit": "3333333333333333333333333333333333333333",
+      "state": "verified",
+      "label": "Verified",
+      "message": "At the last refresh, the checkout was clean and its commit matched the marketplace’s verified snapshot. This is not a security audit.",
+      "snapshotCommit": "3333333333333333333333333333333333333333",
+      "url": "https://plugins.omarchy.org/plugin.html?id=example.focus",
+      "dirty": false
+    },
+    "example.weather": {
+      "remote": "https://example.org/plugins/forecast",
+      "commit": "1111111111111111111111111111111111111111",
+      "state": "verified",
+      "label": "Verified",
+      "message": "At the last refresh, the checkout was clean and its commit matched the marketplace’s verified snapshot. This is not a security audit.",
+      "snapshotCommit": "1111111111111111111111111111111111111111",
+      "url": "https://plugins.omarchy.org/plugin.html?id=example.weather",
+      "dirty": false
+    },
+    "example.metrics": {
+      "remote": "https://example.org/plugins/metrics",
+      "commit": "7777777777777777777777777777777777777777",
+      "state": "different",
+      "label": "Differs from verified",
+      "message": "The installed commit differs from the marketplace’s verified snapshot.",
+      "snapshotCommit": "4444444444444444444444444444444444444444",
+      "url": "https://plugins.omarchy.org/plugin.html?id=example.metrics",
+      "dirty": false
+    },
+    "io.github.ztrek7.plugin-studio": {
+      "state": "unknown",
+      "label": "Verification unknown",
+      "message": "This installation has no known repository to match with the marketplace.",
+      "remote": "",
+      "commit": "",
+      "dirty": null,
+      "snapshotCommit": "",
+      "url": ""
+    }
+  }
+}
