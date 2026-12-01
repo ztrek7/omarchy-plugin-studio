@@ -139,43 +139,60 @@ class GitUpdates(unittest.TestCase):
         self.assertTrue(self.checkout.exists())
         self.assertTrue(self.checkout.exists())
 
-    def test_batch_update_continues_after_failure(self):
-        other = {**self.item, "id": "test.other"}
-        with patch.object(backend, "inventory", return_value=[self.item, other]), \
-                patch.object(backend, "clean_repo"), \
-                patch.object(backend, "run", side_effect=[backend.OperationError("offline"), "Updated test.other."]):
-            result = backend.perform({"action": "update", "ids": ["test.plugin", "test.other"]})
-        self.assertEqual([r["ok"] for r in result["results"]], [False, True])
-
-    def update_with_checked_revision(self, revision):
+    def test_update_installs_only_the_reviewed_commit(self):
+        before = git(self.checkout, "rev-parse", "HEAD")
+        (self.remote / "manifest.json").write_text(json.dumps({"id": self.item["id"]}))
+        git(self.remote, "add", "manifest.json")
+        self.advance()
+        reviewed = backend.check_one(self.item)["revision"]
+        (self.remote / "Widget.qml").write_text("later change\n")
+        git(self.remote, "commit", "-am", "Later change")
+        # Even FETCH_HEAD may have changed since the review.
+        git(self.checkout, "fetch", "origin", "HEAD")
         calls = []
-        original_run = backend.run
-        def run(args, **kwargs):
-            if args[:3] == ["omarchy", "plugin", "update"]:
-                calls.append(args)
-                return "Updated"
-            return original_run(args, **kwargs)
-        with patch.object(backend, "inventory", return_value=[self.item]), patch.object(backend, "run", side_effect=run):
-            result = backend.perform({"action": "update", "ids": ["test.plugin"], "revisions": {"test.plugin": revision}})
-        return result["results"][0], calls
+        real_run = backend.run
 
-    def test_update_stops_when_remote_moved_after_the_check(self):
-        self.advance()
-        checked = backend.check_one(self.item)["revision"]
-        (self.remote / "Widget.qml").write_text("swapped after check\n")
-        git(self.remote, "commit", "-am", "Different code")
-        result, calls = self.update_with_checked_revision(checked)
-        self.assertFalse(result["ok"])
-        self.assertIn("no longer matches the reviewed commit", result["message"])
-        self.assertEqual(calls, [])
+        def observe(args, **kwargs):
+            if args[0] == "git":
+                self.assertNotIn("fetch", args)
+                self.assertNotIn("ls-remote", args)
+                return real_run(args, **kwargs)
+            if args[:3] == ["omarchy", "plugin", "validate"]:
+                self.assertEqual(git(args[3], "rev-parse", "HEAD"), reviewed)
+                self.assertEqual(git(self.checkout, "rev-parse", "HEAD"), before)
+                calls.append("validate")
+            else:
+                self.assertEqual(args, ["omarchy-shell", "shell", "rescanPlugins"])
+                self.assertEqual(git(self.checkout, "rev-parse", "HEAD"), reviewed)
+                calls.append("reload")
+            return ""
 
-    def test_update_proceeds_when_remote_matches_the_check(self):
+        with patch.object(backend, "inventory", return_value=[self.item]), patch.object(backend, "run", side_effect=observe):
+            result = backend.perform({"action": "update", "ids": [self.item["id"]],
+                                      "revisions": {self.item["id"]: reviewed}})
+        self.assertTrue(result["results"][0]["ok"], result)
+        self.assertEqual(calls, ["validate", "reload"])
+        self.assertEqual((self.checkout / "Widget.qml").read_text(), "updated\n")
+
+    def test_update_requires_full_commit_and_valid_candidate(self):
+        before = git(self.checkout, "rev-parse", "HEAD")
         self.advance()
-        checked = backend.check_one(self.item)["revision"]
-        result, calls = self.update_with_checked_revision(checked)
-        self.assertEqual(len(calls), 1)
-        # The fake updater didn't move HEAD, so the mismatch is reported.
-        self.assertIn("differs from the reviewed one", result["message"])
+        reviewed = backend.check_one(self.item)["revision"]
+        for revision in (None, "HEAD", reviewed[:8]):
+            with self.assertRaisesRegex(backend.OperationError, "exact commit"):
+                backend.update_reviewed(self.item, revision)
+        real_run = backend.run
+
+        def reject(args, **kwargs):
+            if args[:3] == ["omarchy", "plugin", "validate"]:
+                raise backend.OperationError("Invalid manifest")
+            self.assertEqual(args[0], "git")
+            return real_run(args, **kwargs)
+
+        with patch.object(backend, "run", side_effect=reject), self.assertRaisesRegex(backend.OperationError, "Invalid manifest"):
+            backend.update_reviewed(self.item, reviewed)
+        self.assertEqual(git(self.checkout, "rev-parse", "HEAD"), before)
+        self.assertEqual(git(self.checkout, "worktree", "list", "--porcelain").count("worktree "), 1)
 
     def test_marketplace_install_stops_when_repository_moved_after_the_check(self):
         with patch.object(backend, "remote_head", return_value="b" * 40), patch.object(backend, "run") as run:
@@ -183,30 +200,22 @@ class GitUpdates(unittest.TestCase):
                 backend.perform({"action": "install", "url": "https://host/plugin.git", "revision": "a" * 40})
             run.assert_not_called()
 
-    @unittest.skipUnless(Path("/usr/share/omarchy/bin/omarchy-plugin-update").exists(), "Omarchy not installed")
-    def test_native_updater_on_isolated_plugin(self):
-        """Exercise the actual installed updater and manifest validator in a temp HOME."""
+    @unittest.skipUnless(Path("/usr/share/omarchy/bin/omarchy-plugin-validate").exists(), "Omarchy not installed")
+    def test_reviewed_update_with_native_validation(self):
         manifest = {"schemaVersion": 1, "id": "test.plugin", "name": "Test", "version": "1.0.0",
                     "kinds": ["bar-widget"], "entryPoints": {"barWidget": "Widget.qml"}}
         (self.remote / "manifest.json").write_text(json.dumps(manifest))
-        git(self.remote, "add", ".")
-        git(self.remote, "commit", "-m", "Add manifest")
-        root = Path(self.temp.name)
-        home = root / "home"
-        installed = home / ".config/omarchy/plugins"
-        installed.mkdir(parents=True)
-        self.checkout.rename(installed / "test.plugin")
-        fakebin = root / "bin"
+        git(self.remote, "add", "manifest.json")
+        self.advance()
+        reviewed = backend.check_one(self.item)["revision"]
+        fakebin = Path(self.temp.name) / "bin"
         fakebin.mkdir()
-        # Rescan is the only desktop IPC needed by the real updater.
         shim = fakebin / "omarchy-shell"
         shim.write_text('#!/bin/sh\n[ "$1 $2" = "shell rescanPlugins" ]\n')
         shim.chmod(0o755)
-        env = dict(os.environ, HOME=str(home), PATH=f"{fakebin}:/usr/share/omarchy/bin:" + os.environ["PATH"])
-        result = subprocess.run(["/usr/share/omarchy/bin/omarchy-plugin-update", "test.plugin", "--yes"],
-                                env=env, capture_output=True, text=True, timeout=20)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(git(installed / "test.plugin", "rev-parse", "HEAD"), git(self.remote, "rev-parse", "HEAD"))
+        with patch.dict(os.environ, PATH=str(fakebin) + ":" + os.environ["PATH"]):
+            backend.update_reviewed(self.item, reviewed)
+        self.assertEqual(git(self.checkout, "rev-parse", "HEAD"), reviewed)
 
 
 class Boundaries(unittest.TestCase):

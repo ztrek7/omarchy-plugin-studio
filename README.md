@@ -30,7 +30,7 @@ Choose **Settings** in the sidebar to change the opening page or whether Marketp
 
 Plugin Studio fetches the catalog and preview images from `plugins.omarchy.org` and popularity counts from `api.omarchyplugins.com`. It matches them to your plugins locally. Update checks contact your plugins’ Git remotes when requested. Plugins you enable run with your user account’s permissions.
 
-New installations start disabled. Plugin Studio asks for confirmation if a listing has no verified commit. Review the incoming commits and changed files before updating. Omarchy fetches again during an update. If the remote changes during that fetch, an enabled plugin can reload the newer commit before Plugin Studio reports the mismatch. Built-in plugins update with Omarchy.
+New installations start disabled. Plugin Studio asks for confirmation if a listing has no verified commit. Review the incoming commits and changed files before updating. Plugin Studio validates the exact commit you reviewed in a temporary folder, updates your checkout to that commit, and asks Omarchy to reload it. Later upstream changes require a new update check. Built-in plugins update with Omarchy.
 
 ## Development
 

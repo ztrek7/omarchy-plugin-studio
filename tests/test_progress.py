@@ -34,8 +34,8 @@ class OperationProgress(unittest.TestCase):
     def test_batch_update_counts_failures_and_continues(self):
         items = [{"id": "one"}, {"id": "two"}]
         events = []
-        with patch.object(backend, "inventory", return_value=items), patch.object(backend, "clean_repo"), \
-                patch.object(backend, "run", side_effect=[backend.OperationError("offline"), "Updated"]):
+        with patch.object(backend, "inventory", return_value=items), \
+                patch.object(backend, "update_reviewed", side_effect=[backend.OperationError("offline"), "Updated"]):
             result = backend.perform({"action": "update", "ids": ["one", "two"]}, events.append)
         completed = [e for e in events if "result" in e]
         self.assertEqual([(e["completed"], e["total"]) for e in completed], [(1, 2), (2, 2)])

@@ -108,26 +108,6 @@ class RevisionVerification(unittest.TestCase):
         with self.assertRaisesRegex(backend.OperationError, "add command completed.*could not be verified"):
             self.install(add)
 
-    def update(self, revision):
-        path = self.clone("test.plugin")
-        item = {"id": "test.plugin", "managed": True}
-        with patch.object(backend, "inventory", return_value=[item]), \
-                patch.object(backend, "clean_repo", return_value=path), \
-                patch.object(backend, "remote_head", return_value=revision), \
-                patch.object(backend, "run", return_value="Updated"), \
-                patch.object(backend, "git", return_value=self.reviewed):
-            return backend.perform({"action": "update", "ids": [item["id"]],
-                                    "revisions": {item["id"]: revision}})["results"][0]
-
-    def test_update_matching_reviewed_commit_succeeds(self):
-        self.assertTrue(self.update(self.reviewed)["ok"])
-
-    def test_update_mismatch_is_failed_activity_with_already_updated_warning(self):
-        result = self.update("f" * 40)
-        self.assertFalse(result["ok"])
-        self.assertIn("already updated", result["message"])
-        self.assertIn("differs from the reviewed one", result["message"])
-
 
 class ManifestInventory(unittest.TestCase):
     def test_non_object_manifests_fall_back_to_empty_metadata(self):

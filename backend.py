@@ -9,6 +9,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlparse
 from update_evidence import collect as collect_update_evidence
@@ -222,7 +223,7 @@ def check_one(item):
         if before == after:
             return {"id": item["id"], "state": "current", "message": "Up to date", "revision": after}
         try:
-            git(path, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD")
+            git(path, "merge-base", "--is-ancestor", before, after)
         except OperationError:
             raise OperationError("History has diverged. A fast-forward update is not possible.")
         try:
@@ -234,6 +235,36 @@ def check_one(item):
                 "evidence": evidence}
     except (OperationError, OSError) as exc:
         return {"id": item["id"], "state": "error", "message": str(exc)}
+
+
+def update_reviewed(item, revision):
+    if not isinstance(revision, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision):
+        raise OperationError("Check updates again to select an exact commit.")
+    path = clean_repo(item)
+    if git(path, "rev-parse", "--verify", revision + "^{commit}") != revision:
+        raise OperationError("The reviewed commit is unavailable. Check updates again.")
+    before = git(path, "rev-parse", "HEAD")
+    git(path, "merge-base", "--is-ancestor", before, revision)
+
+    # Validate the fetched object outside the shell's plugin directory.
+    with tempfile.TemporaryDirectory(prefix="plugin-studio-update-") as temporary:
+        candidate = Path(temporary) / "candidate"
+        git(path, "worktree", "add", "--detach", str(candidate), revision)
+        try:
+            run(["omarchy", "plugin", "validate", str(candidate)])
+            if json.loads((candidate / "manifest.json").read_text()).get("id") != item["id"]:
+                raise OperationError("The update changes the plugin ID.")
+        finally:
+            git(path, "worktree", "remove", "--force", str(candidate))
+
+    git(path, "merge", "--ff-only", "--no-overwrite-ignore", revision)
+    if git(path, "rev-parse", "HEAD") != revision:
+        raise OperationError("The checkout changed during the update. Inspect it before continuing.")
+    try:
+        run(["omarchy-shell", "shell", "rescanPlugins"])
+    except (OSError, OperationError) as exc:
+        raise OperationError("The reviewed update is installed, but the shell could not reload it. " + str(exc)) from exc
+    return "Updated " + item["id"] + " to " + revision[:12] + "."
 
 
 def remote_head(url_or_path, *prefix):
@@ -340,22 +371,8 @@ def perform(request, progress=None):
             report(f"Updating {len(results) + 1} of {len(selected)} · {item.get('name', item['id'])}",
                    len(results), len(selected), id=item["id"])
             try:
-                path = clean_repo(item)
-                expected = str(revisions.get(item["id"]) or "")
-                # Omarchy's updater fetches origin HEAD again. Stop if it moved since the update check.
-                if expected:
-                    require_revision(expected, remote_head("origin", "-C", str(path)))
-                message = run(["omarchy", "plugin", "update", item["id"], "--yes"], timeout=180)
-                if expected:
-                    try:
-                        actual = git(path, "rev-parse", "HEAD")
-                    except (OperationError, OSError) as exc:
-                        raise OperationError("The update command completed, but the installed commit could not be verified. "
-                                             "Check this plugin again. " + str(exc)) from exc
-                    if actual != expected:
-                        raise OperationError("The plugin was already updated, but the installed commit differs from the reviewed one. "
-                                             "Check this plugin again.")
-                results.append({"id": item["id"], "ok": True, "message": redact_remote_urls(message)})
+                message = update_reviewed(item, revisions.get(item["id"]))
+                results.append({"id": item["id"], "ok": True, "message": message})
             except (OperationError, OSError) as exc:
                 results.append({"id": item["id"], "ok": False, "message": str(exc)})
             report(f"Finished {len(results)} of {len(selected)} · {item.get('name', item['id'])}",

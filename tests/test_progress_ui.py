@@ -24,18 +24,17 @@ import backend_runtime as backend
 items = json.loads(Path(__file__).with_name("tests").joinpath("demo.json").read_text())["plugins"]
 items = [p for p in items if p["id"] in ("example.focus", "example.weather")]
 backend.inventory = lambda: items
-backend.clean_repo = lambda item: Path(".")
 def check(item):
     time.sleep(0.2 if item["id"] == "example.focus" else 1)
-    return {"id": item["id"], "state": "available", "message": "Update available"}
-def run(args, **kwargs):
-    assert args[:3] == ["omarchy", "plugin", "update"], args
+    return {"id": item["id"], "state": "available", "message": "Update available", "revision": "a" * 40}
+def update(item, revision):
+    assert revision == "a" * 40
     time.sleep(0.5)
-    if args[3] == "example.weather":
+    if item["id"] == "example.weather":
         raise backend.OperationError("Simulated update failure")
     return "Simulated update complete"
 backend.check_one = check
-backend.run = run
+backend.update_reviewed = update
 raise SystemExit(backend.main())
 ''')
             (root / 'marketplace.py').write_text('print(\'{"engagement":{},"catalog":[],"verification":{},"message":"","fetchedAt":""}\')\n')
@@ -64,7 +63,7 @@ App {
                     app.sawCheck = true
                 if (!app.busy) {
                     app.require(app.sawCheck, "check progress did not arrive before process exit")
-                    app.execute({action: "update", ids: ["example.focus", "example.weather"]})
+                    app.execute({action: "update", ids: ["example.focus", "example.weather"], revisions: app.checkedRevisions(["example.focus", "example.weather"])})
                     app.step = 2
                 }
             } else if (app.step === 2) {

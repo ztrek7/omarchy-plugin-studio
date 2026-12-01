@@ -200,9 +200,8 @@ Scope {
         if (dialogAction === "remove") return "This removes the plugin from your shell and its installed folder. Local edits and unpublished commits in Git checkouts block uninstalling. Omarchy backs up non-Git folders."
         if (dialogAction === "enable") return "Plugins run with your user account’s access inside the Omarchy shell. Enable this plugin only if you trust its source."
         if (dialogAction === "disable") return "This turns off the plugin’s functionality immediately. You can enable it again here."
-        return "Update using Omarchy’s updater. Enabled plugins reload immediately.\n\n"
+        return "Only the reviewed commits will be installed. Enabled plugins reload after updating.\n\n"
             + pendingIds.map(id => plugins.find(p => p.id === id)?.name || id).join("\n")
-            + "\n\nBefore updating, we stop if the remote no longer matches the reviewed commit. Omarchy fetches again, so the final commit can still differ; any mismatch is reported in Activity."
     }
     function finish(code) {
         operationProgress = null
