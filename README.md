@@ -26,7 +26,7 @@ Choose **Settings** in the sidebar to change the opening page or whether Marketp
 
 ## Verification and updates
 
-**Verified** means the installed checkout matched the marketplace’s reviewed commit and passed the local file checks at the last refresh. **Differs from verified** means the commits differ. **Local changes** means the installed files have edits. A local copy without Git history can show **Verification unknown**.
+**Verified** means the installed checkout matched the marketplace’s reviewed commit and passed the local file checks at the last refresh. **Differs from verified** means the commits differ. **Local changes** means the installed files have edits or extra files. An ignored Python cache passes the check when Plugin Studio can reproduce its bytecode from the corresponding tracked source using the current Python interpreter. A local copy without Git history can show **Verification unknown**.
 
 Plugin Studio fetches the catalog and preview images from `plugins.omarchy.org` and popularity counts from `api.omarchyplugins.com`. It matches them to your plugins locally. Update checks contact your plugins’ Git remotes when requested. Plugins you enable run with your user account’s permissions.
 
