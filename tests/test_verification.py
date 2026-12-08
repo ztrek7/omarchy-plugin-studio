@@ -1,4 +1,5 @@
 from pathlib import Path
+import py_compile
 import subprocess
 import tempfile
 import unittest
@@ -191,6 +192,37 @@ class CheckoutVerification(unittest.TestCase):
 
     def test_deleted_files(self):
         (self.path / 'Main.qml').unlink()
+        self.assertEqual(self.badge()['state'], 'modified')
+
+    def test_ignored_cache_must_match_tracked_source(self):
+        source = self.path / 'example.py'
+        source.write_text('raise RuntimeError("verification must never import this module")\n')
+        self.git('add', 'example.py')
+        self.git('commit', '-m', 'Add module')
+        self.commit = self.git('rev-parse', 'HEAD')
+        for rule in ('__pycache__/', '*.pyc'):
+            (self.path / '.git/info/exclude').write_text(rule + '\n')
+            for mode in py_compile.PycInvalidationMode:
+                with self.subTest(rule=rule, mode=mode):
+                    cache = Path(py_compile.compile(str(source), doraise=True, optimize=1,
+                                                    invalidation_mode=mode))
+                    original = cache.read_bytes()
+                    self.assertEqual(self.badge()['state'], 'verified')
+                    cache.write_bytes(original + b'extra')
+                    self.assertEqual(self.badge()['state'], 'modified')
+                    cache.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+                    self.assertEqual(self.badge()['state'], 'modified')
+                    cache.write_bytes(original)
+                    extra = cache.with_name('orphan.' + cache.name.split('.', 1)[1])
+                    extra.write_bytes(original)
+                    self.assertEqual(self.badge()['state'], 'modified')
+                    extra.unlink()
+                    cache.unlink()
+                    cache.symlink_to(source)
+                    self.assertEqual(self.badge()['state'], 'modified')
+                    cache.unlink()
+        py_compile.compile(str(source), doraise=True)
+        source.write_text('value = 2\n')
         self.assertEqual(self.badge()['state'], 'modified')
 
     def test_extra_files_even_when_ignored_or_hidden_by_status_config(self):
