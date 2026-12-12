@@ -2,6 +2,8 @@
 """Small JSON bridge to Omarchy's CLI. No shell evaluation or third-party libraries."""
 
 import fcntl
+import hashlib
+import stat
 import importlib.util
 import json
 import os
@@ -9,9 +11,11 @@ from pathlib import Path
 import py_compile
 import re
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlparse
 from update_evidence import collect as collect_update_evidence
@@ -159,12 +163,7 @@ def verification_dirty(path):
         if mode == b"160000":
             raise OperationError("Verification cannot fully inspect submodule contents.")
         paths.append(os.fsdecode(name))
-    # Query attributes, not configured drivers: a globally installed filter such
-    # as Git LFS should not prevent verification of files that never use it.
-    for offset in range(0, len(paths), 128):
-        attributes = git(path, "check-attr", "--all", "-z", "--", *paths[offset:offset + 128], binary=True, strip=False)
-        if b"filter" in attributes.split(b"\0")[1::3]:
-            raise OperationError("Verification cannot inspect files with Git filters without running conversion helpers.")
+    reject_checkout_filters(path, paths)
     # List individual ignored files, including mixed contents of ignored directories.
     status = git(path, "status", "--porcelain", "-z", "--untracked-files=all",
                  "--ignored=traditional", "--ignore-submodules=none", binary=True, strip=False)
@@ -174,6 +173,16 @@ def verification_dirty(path):
                        not matches_python_cache(path, os.fsdecode(record[3:]), tracked)):
             return True
     return False
+
+
+def reject_checkout_filters(path, paths, revision=None):
+    source = ["--source=" + revision] if revision else []
+    # Query attributes, not configured drivers: a globally installed filter such
+    # as Git LFS should not prevent verification of files that never use it.
+    for offset in range(0, len(paths), 128):
+        attributes = git(path, "check-attr", *source, "--all", "-z", "--", *paths[offset:offset + 128], binary=True, strip=False)
+        if b"filter" in attributes.split(b"\0")[1::3]:
+            raise OperationError("Verification cannot inspect files with Git filters without running conversion helpers.")
 
 
 def git_details(item):
@@ -239,25 +248,89 @@ def clean_repo(item):
     if not item["managed"]:
         raise OperationError("Only installed Git checkouts can be updated here.")
     path = PLUGINS / item["id"]
-    if git(path, "status", "--porcelain", "--untracked-files=all"):
-        raise OperationError("Local changes found. Commit or back them up before updating or removing this plugin.")
+    if verification_dirty(path):
+        raise OperationError("Local changes or extra files found, including ignored data. Back them up before updating or uninstalling.")
     return path
 
 
+def backup_contents(root):
+    """Compare complete trees, including Git metadata, without following links."""
+    files = {}
+    def visit(folder):
+        for entry in folder.iterdir():
+            name = entry.relative_to(root)
+            mode = entry.lstat().st_mode
+            if stat.S_ISDIR(mode):
+                files[name] = (mode, None)
+                visit(entry)
+            elif stat.S_ISLNK(mode):
+                files[name] = (mode, os.readlink(entry))
+            elif stat.S_ISREG(mode):
+                fd = os.open(entry, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, "rb") as stream:
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):
+                        raise OperationError("A file changed during backup. Nothing was removed.")
+                    files[name] = (mode, hashlib.file_digest(stream, "sha256").digest())
+            else:
+                raise OperationError("Unsupported file in checkout. Back it up manually before uninstalling.")
+    visit(root)
+    return files
+
+
 def check_removal(item):
+    path = PLUGINS / item["id"]
+    if (path / ".git").is_symlink():
+        raise OperationError("Git metadata lives outside this checkout. Preserve it manually before uninstalling.")
     path = clean_repo(item)
-    unpublished = ("rev-list", "--branches", "HEAD", "--not", "--remotes")
-    if not git(path, *unpublished):
-        return
+    if git(path, "stash", "list", "--max-count=1"):
+        raise OperationError("A Git stash contains local work. Export or apply the stash before uninstalling.")
+    if (path / ".git/objects/info/alternates").exists():
+        raise OperationError("This checkout depends on an external Git object store. Back it up independently before uninstalling.")
+    if (path / ".git/worktrees").exists():
+        raise OperationError("This checkout has linked worktrees. Preserve them before uninstalling.")
+    # Only freshly advertised origin branches prove publication. Old tracking refs
+    # may survive force-pushes and branch deletions. Keep the user's refs intact.
+    unpublished = ("rev-list", "--branches", "--tags", "HEAD", "--not")
     # Omarchy merges FETCH_HEAD without advancing origin's tracking branches.
     # Refresh the publication evidence before treating newer commits as local work.
     # Explicitly fetch all branches even in checkouts configured for one branch.
     try:
-        git(path, "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*")
+        advertised = git(path, "ls-remote", "--heads", "origin")
+        tips = [line.split()[0] for line in advertised.splitlines()]
+        if not tips:
+            raise OperationError("Origin has no published branches.")
+        refs = [line.split()[1] for line in advertised.splitlines()]
+        git(path, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", *refs)
+        unshared = git(path, *unpublished, *tips)
     except OperationError as exc:
         raise OperationError("Could not verify whether this plugin has local commits because its remote information could not be refreshed. Nothing was removed. Check your connection and try again.") from exc
-    if git(path, *unpublished):
+    if unshared:
         raise OperationError("Unpublished commits found after refreshing the remote. Back up your local branches before removing this plugin.")
+
+    return backup_checkout(path)
+
+
+def backup_checkout(path):
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    backups = state / "plugin-studio" / "removed"
+    if not backups.is_absolute() or backups.resolve().is_relative_to(PLUGINS.resolve()):
+        raise OperationError("Choose a state directory outside your plugins before uninstalling.")
+    backups.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    parent = backups.parent.lstat()
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid() or parent.st_mode & 0o022:
+        raise OperationError("The Plugin Studio state directory must be owned and writable only by your account.")
+    backups.mkdir(mode=0o700, exist_ok=True)
+    if backups.is_symlink() or backups.stat().st_uid != os.getuid() or backups.stat().st_mode & 0o077:
+        raise OperationError("The removal backup directory must be private to your account: " + str(backups))
+    destination = Path(tempfile.mkdtemp(prefix=path.name + "-", dir=backups)) / path.name
+    try:
+        before = backup_contents(path)
+        shutil.copytree(path, destination, symlinks=True)
+        if backup_contents(destination) != before or backup_contents(path) != before:
+            raise OperationError("The checkout changed during backup. Nothing was removed. Inspect " + str(destination))
+    except (OSError, shutil.Error) as exc:
+        raise OperationError("Backup incomplete. The checkout was kept. Inspect " + str(destination)) from exc
+    return destination
 
 
 def check_one(item):
@@ -293,6 +366,9 @@ def update_reviewed(item, revision):
     before = git(path, "rev-parse", "HEAD")
     git(path, "merge-base", "--is-ancestor", before, revision)
 
+    incoming = git(path, "ls-tree", "-r", "--name-only", "-z", revision, binary=True, strip=False)
+    reject_checkout_filters(path, [os.fsdecode(name) for name in incoming.split(b"\0") if name], revision)
+
     # Validate the fetched object outside the shell's plugin directory.
     with tempfile.TemporaryDirectory(prefix="plugin-studio-update-") as temporary:
         candidate = Path(temporary) / "candidate"
@@ -326,19 +402,32 @@ def require_revision(expected, actual):
         raise OperationError("The remote no longer matches the reviewed commit. Refresh and review the current version.")
 
 
+def matching_checkouts(url, paths):
+    matches = []
+    for path in paths:
+        if path.is_symlink() or not (path / ".git").is_dir():
+            continue
+        try:
+            valid_id(path.name)
+            if git(path, "config", "--get", "remote.origin.url") == url:
+                matches.append(path)
+        except OperationError:
+            continue
+    return matches
+
+
+def checkout_for_ui(url):
+    try:
+        matches = matching_checkouts(url, PLUGINS.iterdir())
+        return matches[0].name if len(matches) == 1 else ""
+    except OSError:
+        return ""
+
+
 def verify_installed_revision(url, expected, previous_paths):
     """Verify the new checkout without modifying any installed plugin."""
     try:
-        matches = []
-        for path in set(PLUGINS.iterdir()) - previous_paths:
-            if path.is_symlink() or not (path / ".git").is_dir():
-                continue
-            try:
-                valid_id(path.name)
-                if git(path, "config", "--get", "remote.origin.url") == url:
-                    matches.append(path)
-            except OperationError:
-                continue
+        matches = matching_checkouts(url, set(PLUGINS.iterdir()) - previous_paths)
         if len(matches) != 1:
             raise OperationError("Could not identify a unique new checkout for this repository.")
         actual = git(matches[0], "rev-parse", "HEAD")
@@ -347,7 +436,7 @@ def verify_installed_revision(url, expected, previous_paths):
                              "Refresh and inspect the plugin before enabling it. " + str(exc)) from exc
     if actual != expected:
         raise OperationError("The plugin was added, but its installed commit differs from the reviewed one. "
-                             "It has not been enabled. Refresh and inspect it before enabling it.")
+                             "Inspect the installed plugin and its current state.")
 
 
 def perform(request, progress=None):
@@ -367,13 +456,28 @@ def perform(request, progress=None):
     if action == "install":
         url = repository_url(str(request.get("url", "")).strip())
         expected = str(request.get("revision") or "")
+        if "listingId" in request:
+            from marketplace import confirm_listing
+            expected = confirm_listing(request["listingId"], url, expected, request.get("observedCommit", ""))
+            if not expected:
+                expected = remote_head(url)
+                if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", expected):
+                    raise OperationError("Could not identify the current repository revision.")
         if expected:
             require_revision(expected, remote_head(url))
             previous_paths = set(PLUGINS.iterdir()) if PLUGINS.exists() else set()
-        message = run(["omarchy", "plugin", "add", url, "--yes"], timeout=180)
-        if expected:
-            verify_installed_revision(url, expected, previous_paths)
-        return {"message": redact_remote_urls(message)}
+        try:
+            message = run(["omarchy", "plugin", "add", url, "--yes"], timeout=180)
+            if expected:
+                verify_installed_revision(url, expected, previous_paths)
+            result = {"message": redact_remote_urls(message)}
+        except (OSError, OperationError) as exc:
+            if request.get("stream"):
+                exc.checkout_id = checkout_for_ui(url)
+            raise
+        if request.get("stream"):
+            result["checkoutId"] = checkout_for_ui(url)
+        return result
     items = inventory()
     if action == "remove_many":
         return remove_many(request, items)
@@ -386,6 +490,7 @@ def perform(request, progress=None):
             futures = {pool.submit(check_one, item): item for item in selected}
             for future in as_completed(futures):
                 result = future.result()
+                result["checkedAt"] = datetime.now(timezone.utc).isoformat()
                 results[result["id"]] = result
                 report(f"Checked {len(results)} of {len(selected)} · {futures[future].get('name', result['id'])}",
                        len(results), len(selected), check=result)
@@ -396,13 +501,27 @@ def perform(request, progress=None):
             raise OperationError("The active bar cannot be disabled. Enable another bar to replace it.")
         if action == "remove" and item["firstParty"]:
             raise OperationError("Built-in plugins belong to Omarchy and cannot be removed here.")
-        if action == "remove" and item["managed"]:
-            check_removal(item)
+        backup = None
+        if action == "remove":
+            path = PLUGINS / item["id"]
+            if item["managed"]:
+                backup = check_removal(item)
+            elif path.is_dir() and not path.is_symlink():
+                if os.path.lexists(path / ".git"):
+                    raise OperationError("This checkout has unexpected Git metadata. Inspect it before uninstalling.")
+                backup = backup_checkout(path)
         args = ["omarchy", "plugin", action, item["id"]]
         if action == "remove":
             args.append("--yes")
             report("Uninstalling " + item.get("name", item["id"]) + "…")
-        message = run(args, timeout=90)
+        try:
+            message = run(args, timeout=90)
+        except (OSError, OperationError) as exc:
+            if backup:
+                raise OperationError(f"{exc} Recovery copy: {backup}") from exc
+            raise
+        if backup:
+            message += f" Recovery copy: {backup}"
         return {"message": redact_remote_urls(message)}
     if action == "update":
         ids = request.get("ids")
@@ -430,7 +549,7 @@ def perform(request, progress=None):
 
 def main():
     try:
-        request = json.loads(sys.argv[1])
+        request = json.loads(sys.argv[1] if len(sys.argv) > 1 else sys.stdin.readline())
         if not isinstance(request, dict):
             raise OperationError("Expected a JSON request object.")
         # Serialize our GUI operations across windows/processes. The live shell
@@ -438,7 +557,11 @@ def main():
         lock_dir = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
         if lock_dir.is_symlink() or lock_dir.stat().st_uid != os.getuid() or lock_dir.stat().st_mode & 0o077:
             raise OperationError("A private user runtime directory is required.")
-        with (lock_dir / "plugin-studio.lock").open("w") as lock:
+        fd = os.open(lock_dir / "plugin-studio.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, "r+b") as lock:
+            info = os.fstat(lock.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+                raise OperationError("Unsafe operation lock in the runtime directory.")
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -448,7 +571,7 @@ def main():
             result = perform(request, progress=progress)
         print(json.dumps({"ok": True, **result}))
     except (OperationError, OSError, ValueError, KeyError, IndexError, TypeError) as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}))
+        print(json.dumps({"ok": False, "error": str(exc), "checkoutId": getattr(exc, "checkout_id", "")}))
         return 1
     return 0
 

@@ -24,7 +24,8 @@ class VerificationRefreshUI(unittest.TestCase):
                 (root / 'backend.py').write_text('''import json, sys
 from pathlib import Path
 root = Path(__file__).parent
-assert json.loads(sys.argv[1])['action'] == 'list'
+assert len(sys.argv) == 1
+assert json.loads(sys.stdin.readline())['action'] == 'list'
 counter = root / 'inventory_calls'
 n = int(counter.read_text()) + 1 if counter.exists() else 1
 counter.write_text(str(n))
@@ -38,16 +39,18 @@ from pathlib import Path
 import marketplace_runtime as marketplace
 root = Path(__file__).parent
 requests = root / 'catalog_requests'
+assert len(sys.argv) == 2
+payload = sys.stdin.readline().strip()
 first = not requests.exists()
 with requests.open('a') as stream:
-    stream.write(sys.argv[1] + '\\n')
+    stream.write(payload + '\\n')
 if first:
     time.sleep(2)
     if (root / 'fail_first').exists():
         raise SystemExit(1)
 catalog = {'plugins': [{'id': 'example.weather', 'repo': 'https://github.com/example/plugin',
                        'verificationSnapshotStatus': 'verified', 'verificationCommit': 'a' * 40}]}
-print(json.dumps(marketplace.load(json.loads(sys.argv[1]),
+print(json.dumps(marketplace.load(json.loads(payload),
     fetch=lambda url: catalog if url == marketplace.CATALOG_URL else {'plugins': {}})))
 ''')
                 if fail_first:

@@ -5,6 +5,19 @@ Button {
     id: root
     property bool primary: false
     property bool danger: false
+    property Item nextTabItem: null
+    property Item previousTabItem: null
+    Keys.onPressed: event => {
+        let reverse = event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))
+        let target = reverse ? previousTabItem : event.key === Qt.Key_Tab ? nextTabItem : null
+        if (target) {
+            target.forceActiveFocus(reverse ? Qt.BacktabFocusReason : Qt.TabFocusReason)
+            event.accepted = true
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            click()
+            event.accepted = true
+        } else event.accepted = false
+    }
     implicitHeight: 38
     implicitWidth: label.implicitWidth + 28
     hoverEnabled: true

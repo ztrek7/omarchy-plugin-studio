@@ -30,6 +30,8 @@ class OperationProgress(unittest.TestCase):
         self.assertEqual([e["check"]["id"] for e in completed], ["fast", "slow"])
         self.assertEqual([(e["completed"], e["total"]) for e in completed], [(1, 2), (2, 2)])
         self.assertEqual([c["id"] for c in result["checks"]], ["slow", "fast"])
+        self.assertTrue(all(c["checkedAt"].endswith("+00:00") for c in result["checks"]))
+        self.assertGreaterEqual(result["checks"][0]["checkedAt"], result["checks"][1]["checkedAt"])
 
     def test_batch_update_counts_failures_and_continues(self):
         items = [{"id": "one"}, {"id": "two"}]
