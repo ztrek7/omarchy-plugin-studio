@@ -6,6 +6,11 @@ import io
 import json
 import re
 import sys
+import os
+import stat
+import tempfile
+import time
+from pathlib import Path
 from urllib.parse import urlsplit, quote, urljoin
 from urllib.request import Request, urlopen
 
@@ -32,7 +37,7 @@ def repository_key(value):
         if url.port or (url.scheme == 'https' and (url.username or url.password)):
             return None
         path = url.path.rstrip('/').removesuffix('.git')
-        if not path or any(c.isspace() for c in path):
+        if not path or re.search(r'\s', path):
             return None
         host = url.hostname.lower()
         return host + (path.lower() if host == 'github.com' else path)
@@ -72,8 +77,9 @@ def listings(catalog, stats):
         if not isinstance(plugin, dict) or plugin.get('builtIn'):
             continue
         ident, repo = plugin.get('id'), plugin.get('repo')
+        repo_key = repository_key(repo)
         if (not isinstance(ident, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', ident)
-                or ident in seen or not repository_key(repo) or not repo.startswith('https://')):
+                or ident in seen or not repo_key or not repo.startswith('https://')):
             continue
         seen.add(ident)
         tags = [v[:80] for v in plugin.get('tags', []) if isinstance(v, str)] if isinstance(plugin.get('tags'), list) else []
@@ -90,8 +96,9 @@ def listings(catalog, stats):
         if changed:
             explanation += ' Current upstream differs from the verified snapshot; that newer code is not covered.'
         item = {k: str(plugin.get(k) or '')[:4000] for k in ('name', 'description', 'author', 'version', 'installNote')}
-        item.update(id=ident, repo=repo, repoKey=repository_key(repo), categories=sorted(set(groups)), tags=tags,
+        item.update(id=ident, repo=repo, repoKey=repo_key, categories=sorted(set(groups)), tags=tags,
                     verified=verified, verification=explanation, verificationCommit=plugin.get('verificationCommit', ''),
+                    observedCommit=plugin.get('upstreamObservedCommit') or '',
                     installAvailable=plugin.get('installAvailable') is True and plugin.get('repositoryLayout') != 'suite',
                     stars=count(plugin.get('stars')), hearts=count(entry.get('hearts')) if isinstance(entry, dict) else None,
                     image=image_url(plugin.get('previewImage')), thumbnail=image_url(plugin.get('previewThumbnail') or plugin.get('previewImage')),
@@ -109,7 +116,7 @@ def read_bounded(stream):
 
 
 def fetch_json(url):
-    request = Request(url, headers={'Accept': 'application/json', 'Accept-Encoding': 'gzip', 'User-Agent': 'PluginStudio/0.2'})
+    request = Request(url, headers={'Accept': 'application/json', 'Accept-Encoding': 'gzip', 'User-Agent': 'PluginStudio/0.3'})
     with urlopen(request, timeout=12) as response:
         encoding = response.headers.get('Content-Encoding', 'identity').strip().lower()
         data = read_bounded(response)
@@ -194,7 +201,91 @@ def verification_badges(installed, engagement, available):
     return result
 
 
-def load(installed, fetch=fetch_json):
+def confirm_listing(ident, repo, revision, observed):
+    """Recheck the selected listing directly against the current public catalog."""
+    try:
+        catalog = fetch_json(CATALOG_URL)
+        matches = [p for p in catalog['plugins'] if isinstance(p, dict) and p.get('id') == ident]
+        rows = listings({'plugins': matches}, None)
+        if len(matches) != 1 or len(rows) != 1:
+            raise ValueError()
+        row = rows[0]
+        current = row['verificationCommit'] if row['verified'] else ''
+        if (not row['installAvailable'] or row['repo'] != repo or current != revision
+                or row['observedCommit'] != observed or (row['verified'] and not current)):
+            raise ValueError()
+        pin = current or observed
+        if pin and not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', pin):
+            raise ValueError()
+        return pin
+    except Exception as exc:
+        raise ValueError('Could not confirm the current listing, trust and revision. Refresh the catalog and review it again.') from exc
+
+
+FRESH_SECONDS = 15 * 60
+MAX_AGE = 7 * 86400
+
+
+def cache_path():
+    base = os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache'
+    return Path(base) / 'plugin-studio' / 'catalog-v1.json'
+
+
+def valid_catalog(data):
+    return (isinstance(data, dict) and isinstance(data.get('plugins'), list)
+            and bool(data['plugins']) and all(isinstance(p, dict) and isinstance(p.get('id'), str)
+                                               for p in data['plugins'])
+            and any(repository_key(p.get('repo')) for p in data['plugins']))
+
+
+def safe_cache_directory(directory):
+    info = directory.lstat()
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022
+
+
+def read_cache(path):
+    try:
+        if not safe_cache_directory(path.parent):
+            return None
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & 0o077 or info.st_size > MAX_BYTES):
+                return None
+            record = json.loads(read_bounded(stream))
+        if (record['schema'] != 1 or not valid_catalog(record['catalog'])
+                or not 0 <= time.time() - record['fetched'] <= MAX_AGE
+                or (record['stats'] is not None and not isinstance(record['stats'].get('plugins'), dict))):
+            return None
+        return record
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def write_cache(path, record):
+    encoded = json.dumps(record, separators=(',', ':')).encode()
+    if len(encoded) > MAX_BYTES:
+        raise ValueError('Catalog is too large to cache')
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not safe_cache_directory(path.parent):
+        raise ValueError('Unsafe catalog cache directory')
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(encoded)
+            stream.flush()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def load(installed, fetch=fetch_json, *, mode='refresh', cache=None):
+    saved = read_cache(cache) if cache else None
+    if saved and (mode == 'local' or (mode == 'auto' and time.time() - saved['fetched'] < FRESH_SECONDS)):
+        return project(installed, saved, [], mode, time.time() - saved['fetched'] >= FRESH_SECONDS)
+    if mode == 'local':
+        return project(installed, None, ['Catalog unavailable. Refresh Marketplace.'], mode, True)
     warnings = []
     with ThreadPoolExecutor(max_workers=2) as pool:
         catalog_future = pool.submit(fetch, CATALOG_URL)
@@ -206,7 +297,7 @@ def load(installed, fetch=fetch_json):
             warnings.append(str(error))
         except Exception:
             catalog = None
-            warnings.append('Marketplace counts unavailable. Refresh to retry.')
+            warnings.append('Marketplace unavailable. Refresh to retry.')
         try:
             stats = stats_future.result()
             if not isinstance(stats, dict) or not isinstance(stats.get('plugins'), dict):
@@ -214,19 +305,30 @@ def load(installed, fetch=fetch_json):
         except Exception:
             stats = None
             warnings.append('Heart counts unavailable. Stars may still be shown.')
-    available = isinstance(catalog, dict) and isinstance(catalog.get('plugins'), list)
-    try:
-        engagement = match_plugins(installed, catalog, stats) if catalog else {}
-        plugins = listings(catalog, stats) if catalog else []
-    except ValueError:
-        available = False
-        engagement = {}
-        plugins = []
-        warnings.append('The marketplace catalog could not be read.')
-    return {'engagement': engagement, 'catalog': plugins, 'verification': verification_badges(installed, engagement, available),
-            'message': ' '.join(warnings),
-            'fetchedAt': datetime.now(timezone.utc).isoformat()}
+    if valid_catalog(catalog) or (cache is None and catalog == {'plugins': []}):
+        record = {'schema': 1, 'fetched': time.time(), 'catalog': catalog, 'stats': stats}
+        if cache:
+            try:
+                write_cache(cache, record)
+            except (OSError, ValueError):
+                warnings.append('Could not save a local catalog copy.')
+        return project(installed, record, warnings, mode, False)
+    if catalog is not None:
+        warnings.append('The catalog response was invalid. Refresh to retry.')
+    return project(installed, saved, warnings, mode, True)
+
+
+def project(installed, record, warnings, mode, stale):
+    catalog = record['catalog'] if record else None
+    stats = record['stats'] if record else None
+    stamp = datetime.fromtimestamp(record['fetched'], timezone.utc).isoformat() if record else ''
+    engagement = match_plugins(installed, catalog, stats) if record else {}
+    result = {'engagement': engagement, 'verification': verification_badges(installed, engagement, bool(record)),
+              'message': ' '.join(warnings), 'stale': stale, 'fetchedAt': stamp}
+    if mode != 'local':
+        result['catalog'] = listings(catalog, stats) if catalog else []
+    return result
 
 
 if __name__ == '__main__':
-    print(json.dumps(load(json.loads(sys.argv[1]))))
+    print(json.dumps(load(json.loads(sys.stdin.readline()), mode=sys.argv[1] if len(sys.argv) > 1 else 'auto', cache=cache_path())))

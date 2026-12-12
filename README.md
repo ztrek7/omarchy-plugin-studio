@@ -28,9 +28,13 @@ Choose **Settings** in the sidebar to change the opening page or whether Marketp
 
 **Verified** means the installed checkout matched the marketplace’s reviewed commit and passed the local file checks at the last refresh. **Differs from verified** means the commits differ. **Local changes** means the installed files have edits or extra files. An ignored Python cache passes the check when Plugin Studio can reproduce its bytecode from the corresponding tracked source using the current Python interpreter. A local copy without Git history can show **Verification unknown**.
 
-Plugin Studio fetches the catalog and preview images from `plugins.omarchy.org` and popularity counts from `api.omarchyplugins.com`. It matches them to your plugins locally. Update checks contact your plugins’ Git remotes when requested. Plugins you enable run with your user account’s permissions.
+Plugin Studio fetches the catalog and preview images from `plugins.omarchy.org` and popularity counts from `api.omarchyplugins.com`. It matches them to your plugins locally. Update checks and pre-uninstall checks for unpublished commits contact the selected Git remotes. Local inventory and verification data stay on your computer. Plugins you enable run with your user account’s permissions.
 
-New installations start disabled. Plugin Studio asks for confirmation if a listing has no verified commit. Review the incoming commits and changed files before updating. Plugin Studio validates the exact commit you reviewed in a temporary folder, updates your checkout to that commit, and asks Omarchy to reload it. Later upstream changes require a new update check. Built-in plugins update with Omarchy.
+Studio requests installation without enabling the plugin. After an add it refreshes the local inventory and reports the actual enabled state. Marketplace installs recheck the current public listing and Git revision. Listings without a verified commit require confirmation. Cached catalog data is fresh for 15 minutes and can be browsed offline for up to seven days. Refresh catalog fetches a new copy.
+
+Use **Manage** in My plugins to uninstall. Studio keeps checkouts containing local work, ignored user files, stashes or unpublished commits. Before removing a clean Git checkout or a local plugin folder it saves a private recovery copy under `$XDG_STATE_HOME/plugin-studio/removed` (normally `~/.local/state/plugin-studio/removed`). Activity shows the exact path.
+
+Review the incoming commits and changed files before updating. Updates whose files require Git conversion filters need manual review. Plugin Studio validates the exact commit you reviewed in a temporary folder, updates your checkout to that commit, and asks Omarchy to reload it. Later upstream changes require a new update check. Built-in plugins update with Omarchy.
 
 ## Development
 

@@ -41,13 +41,30 @@ Scope {
         return "♥ " + (entry.hearts === null ? "—" : entry.hearts.toLocaleString())
             + "   ★ " + (entry.stars === null ? "—" : entry.stars.toLocaleString())
     }
-    function loadCommunity() {
+    property string communityMode: ""
+    property string pendingMode: ""
+    property bool communityStarted: false
+    property string lastInventoryKey: ""
+    property bool catalogStale: false
+    property double currentTime: Date.now()
+    Timer { interval: 60000; repeat: true; running: true; onTriggered: app.currentTime = Date.now() }
+    readonly property int catalogMinutes: communityFetchedAt ? Math.max(0, Math.floor((currentTime - Date.parse(communityFetchedAt)) / 60000)) : 0
+    readonly property string catalogAgeLabel: !communityFetchedAt ? "" : catalogMinutes < 1 ? "Updated just now" : catalogMinutes < 60 ? "Updated " + catalogMinutes + " min ago" : "Updated " + Math.floor(catalogMinutes / 60) + " h ago"
+    function loadCommunity(mode = "refresh") {
         if (demo) return
-        if (communityWorker.running) { communityRefreshPending = true; return }
+        if (communityWorker.running) {
+            communityRefreshPending = true
+            if (pendingMode !== "refresh") pendingMode = mode
+            return
+        }
+        communityMode = mode
+        pendingMode = ""
+        communityStarted = true
         communityRefreshPending = false
         communityOutput = ""
-        communityMessage = "Loading marketplace counts…"
-        communityWorker.command = ["python3", "-B", decodeURIComponent(Qt.resolvedUrl("marketplace.py").toString().replace(/^file:\/\//, "")), JSON.stringify(plugins.map(p => ({id: p.id, remote: p.remote, firstParty: p.firstParty, commit: p.commit || "", dirty: p.dirty})))]
+        if (mode !== "local") communityMessage = "Loading marketplace counts…"
+        communityWorker.command = ["python3", "-B", decodeURIComponent(Qt.resolvedUrl("marketplace.py").toString().replace(/^file:\/\//, "")), mode]
+        communityWorker.input = JSON.stringify(plugins.map(p => ({id: p.id, remote: p.remote, firstParty: p.firstParty, commit: p.commit || "", dirty: p.dirty})))
         communityWorker.running = true
     }
     property var events: []
@@ -63,7 +80,13 @@ Scope {
     }
     property string status: "Connecting to Omarchy…"
     property bool failed: false
-    property string lastChecked: "Not checked yet"
+    readonly property int managedCount: plugins.filter(p => p.managed).length
+    readonly property int checkedCount: managedCount - uncheckedCount - checkErrorCount
+    readonly property string updateCountLabel: !managedCount ? "No Git checkouts" : uncheckedCount === managedCount ? "Not checked" : availableIds.length + " available · " + checkedCount + " checked" + (checkErrorCount ? " · " + checkErrorCount + " failed" : "") + (uncheckedCount ? " · " + uncheckedCount + " unchecked" : "")
+    property var pendingInstall: null
+    property string inspectId: ""
+    property string installNotice: ""
+    property var undiscovered: ({})
     property var request: ({})
     property string output: ""
     property string errors: ""
@@ -133,7 +156,7 @@ Scope {
         if (busy) return request.action === "check" ? "Checking for updates…" : "Loading…"
         if (plugins.length === 0) return "No plugins loaded.\nUse Refresh to reconnect to Omarchy."
         if (page !== "updates" || availableIds.length > 0) return "No matching plugins.\nTry another search or filter."
-        if (checkErrorCount > 0) return "No updates found.\n" + checkErrorCount + " plugins could not be checked. See Activity."
+        if (checkErrorCount > 0) return "No available updates confirmed.\n" + checkErrorCount + " plugins could not be checked. See Activity."
         if (uncheckedCount > 0) return "Click Check updates to find available updates."
         return "No updates available."
     }
@@ -146,6 +169,13 @@ Scope {
     function execute(data) {
         if (busy) return
         if (demo) { log("Preview mode — plugin changes are disabled.", false); return }
+        if (data.action === "install") {
+            if (undiscovered[marketplaceView.repoKey(data.url)]) { log("This checkout is on disk. Refresh the installed inventory.", true); return }
+            if (pendingInstall) { log("Refresh the installed inventory before another install.", true); return }
+            installNotice = ""
+            inspectId = ""
+            pendingInstall = {url: data.url, listingId: data.listingId || "", before: plugins.map(p => p.id)}
+        }
         request = data
         operationProgress = null
         if (data.action === "check") {
@@ -158,7 +188,8 @@ Scope {
         errors = ""
         failed = false
         status = data.action === "list" ? "Reading your plugins…" : data.action === "check" ? "Checking updates…" : "Working · " + data.action + "…"
-        worker.command = ["python3", "-B", decodeURIComponent(Qt.resolvedUrl("backend.py").toString().replace(/^file:\/\//, "")), JSON.stringify(Object.assign({}, data, {stream: true}))]
+        worker.command = ["python3", "-B", decodeURIComponent(Qt.resolvedUrl("backend.py").toString().replace(/^file:\/\//, ""))]
+        worker.input = JSON.stringify(Object.assign({}, data, {stream: true}))
         worker.running = true
     }
     function confirmAction(action, plugin) {
@@ -166,6 +197,7 @@ Scope {
         dialogTarget = plugin || {}
         pendingIds = action === "updateAll" ? availableIds.slice() : plugin ? [plugin.id] : []
         installUrl.text = ""
+        confirmDialog.restoreItem = mainSurface.Window.window?.activeFocusItem || null
         confirmDialog.open()
     }
     function dismissDialog() { confirmDialog.close() }
@@ -194,40 +226,89 @@ Scope {
         return "Install " + pendingIds.length + " update" + (pendingIds.length === 1 ? "?" : "s?")
     }
     function dialogMessage() {
-        if (dialogAction === "marketInstall") return dialogTarget.warning + " The plugin will be installed disabled."
-        if (dialogAction === "install") return "Paste the HTTPS Git repository of a plugin you trust. It will be validated and installed disabled, ready for you to review."
-        if (dialogAction === "remove_many") return "These plugins will be removed from your shell and their installed folders. Plugins with local edits or unpublished commits are kept; other removals continue. Omarchy backs up non-Git folders."
-        if (dialogAction === "remove") return "This removes the plugin from your shell and its installed folder. Local edits and unpublished commits in Git checkouts block uninstalling. Omarchy backs up non-Git folders."
-        if (dialogAction === "enable") return "Plugins run with your user account’s access inside the Omarchy shell. Enable this plugin only if you trust its source."
+        if (dialogAction === "marketInstall") return dialogTarget.warning + " Studio will check the resulting installed state."
+        if (dialogAction === "install") return "Paste the HTTPS Git repository of a plugin you trust. Studio will validate it and report its installed state."
+        if (dialogAction === "remove_many") return "These plugins will be removed from your shell and their installed folders. Local changes, stashes or unpublished commits keep that plugin installed. Other removals continue with a recovery copy. Omarchy backs up non-Git folders."
+        if (dialogAction === "remove") return "This removes the plugin from your shell and its installed folder. Local changes, stashes and unpublished commits block uninstall. A recovery copy is kept for Git checkouts. Omarchy backs up non-Git folders."
+        if (dialogAction === "enable") return (verificationFor(dialogTarget)?.label || "Third-party plugin") + ". Plugins run with your user account’s access inside the Omarchy shell. Enable this plugin only if you trust its source."
         if (dialogAction === "disable") return "This turns off the plugin’s functionality immediately. You can enable it again here."
         return "Only the reviewed commits will be installed. Enabled plugins reload after updating.\n\n"
             + pendingIds.map(id => plugins.find(p => p.id === id)?.name || id).join("\n")
+    }
+    function refreshedAfterChange(message, error) {
+        refreshStatus = message
+        refreshFailed = error
+        Qt.callLater(function() { execute({action: "list"}) })
+    }
+    function inspectInstalled() {
+        if (!inspectId) return
+        marketplaceView.closeDetails()
+        page = "library"
+        origin.currentIndex = 0
+        stateFilter.currentIndex = 0
+        search.text = inspectId
+        selectedId = inspectId
     }
     function finish(code) {
         operationProgress = null
         let data
         try { data = JSON.parse(output) }
-        catch (e) { log(errors || "The helper did not return a valid response (exit " + code + ").", true); return }
-        if (!data.ok) {
-            log(data.error || "Operation failed.", true); return
+        catch (e) { data = {ok: false, error: errors || "The helper did not return a valid response (exit " + code + ")."} }
+        if (request.action === "install" && pendingInstall) pendingInstall.checkoutId = data.checkoutId || ""
+        if (!data.ok || code !== 0) {
+            let message = data.error || "Operation failed."
+            if (request.action === "list" && pendingInstall && refreshStatus) message = refreshStatus + " · Inventory refresh failed: " + message
+            log(message, true)
+            if (request.action === "install") refreshedAfterChange(message, true)
+            return
         }
         let action = request.action
         if (action === "list") {
             let retained = {}
             data.plugins.forEach(p => {
                 let old = plugins.find(previous => previous.id === p.id)
-                if (old && old.revision === p.revision && old.remote === p.remote && checks[p.id]) retained[p.id] = checks[p.id]
+                if (old && old.commit === p.commit && old.remote === p.remote && old.managed === p.managed && !p.gitError && p.dirty === false && old.dirty === false && checks[p.id]) retained[p.id] = checks[p.id]
             })
             checks = retained
             plugins = data.plugins
-            loadCommunity()
+            let key = JSON.stringify(plugins.map(p => [p.id, p.remote, p.commit, p.dirty]))
+            if (!communityStarted || key !== lastInventoryKey) loadCommunity(communityStarted ? "local" : "auto")
+            lastInventoryKey = key
             if (!filtered.some(p => p.id === selectedId)) selectedId = filtered.length ? filtered[0].id : ""
             status = plugins.length + " plugins loaded · " + enabledCount + " enabled"
+            let waiting = Object.assign({}, undiscovered)
+            for (let key of Object.keys(waiting)) {
+                if (plugins.some(p => p.id === waiting[key])) delete waiting[key]
+            }
+            if (pendingInstall) {
+                let matching = plugins.filter(p => p.remote && marketplaceView.repoKey(p.remote) === marketplaceView.repoKey(pendingInstall.url))
+                let added = matching.filter(p => !pendingInstall.before.includes(p.id))
+                let found = pendingInstall.checkoutId ? plugins.find(p => p.id === pendingInstall.checkoutId)
+                    : pendingInstall.listingId ? marketplaceView.installedMatch({id: pendingInstall.listingId, repo: pendingInstall.url})
+                    : added.length === 1 ? added[0] : matching.length === 1 ? matching[0] : null
+                inspectId = found?.id || ""
+                if (found) {
+                    let state = found.enabled === true ? "enabled" : found.enabled === false ? "disabled" : "state unknown"
+                    let verifiedAdd = added.length === 1 && added[0].id === found.id && typeof found.enabled === "boolean"
+                    refreshStatus = (refreshFailed ? refreshStatus + " · " : verifiedAdd ? "" : "New installation unconfirmed · ") + found.name + " is installed · " + state
+                    refreshFailed = refreshFailed || !verifiedAdd || found.enabled === true
+                } else if (pendingInstall.checkoutId) {
+                    waiting[marketplaceView.repoKey(pendingInstall.url)] = pendingInstall.checkoutId
+                    refreshStatus = (refreshFailed ? refreshStatus + " · " : "") + pendingInstall.checkoutId + " is on disk. Refresh the installed inventory to check its state."
+                    refreshFailed = true
+                } else if (!refreshFailed) {
+                    refreshStatus = "Add completed, but a new installation could not be confirmed. Inspect My plugins."
+                    refreshFailed = true
+                }
+                installNotice = refreshStatus
+                log(refreshStatus, refreshFailed)
+                pendingInstall = null
+            }
+            undiscovered = waiting
         } else if (action === "check") {
             let next = request.id ? Object.assign({}, checks) : {}
             data.checks.forEach(c => next[c.id] = c)
             checks = next
-            lastChecked = new Date().toLocaleTimeString()
             let count = data.checks.filter(c => c.state === "available").length
             let failures = data.checks.filter(c => c.state === "error")
             failures.forEach(c => log(c.id + ": " + c.message, true))
@@ -257,7 +338,8 @@ Scope {
                 checks = next
                 let failures = data.results.filter(r => !r.ok).length
                 log((data.results.length - failures) + " updates completed · " + failures + " failed. See Activity for details.", failures > 0)
-            } else log(data.message || "Done.", false)
+            } else if (action === "install") { status = "Checking installed state…"; failed = false }
+            else log(data.message || "Done.", false)
             if (action === "remove" && request.id === "io.github.ztrek7.plugin-studio") {
                 log("Plugin Studio was uninstalled. You can close this window.", false)
                 return
@@ -303,6 +385,9 @@ Scope {
     }
     Process {
         id: communityWorker
+        property string input: ""
+        stdinEnabled: true
+        onStarted: { write(input + "\n"); input = "" }
         stdout: SplitParser { onRead: data => app.communityOutput += data + "\n" }
         onExited: exitCode => {
             try {
@@ -310,21 +395,28 @@ Scope {
                 let data = JSON.parse(app.communityOutput)
                 app.engagement = data.engagement
                 app.verification = data.verification || {}
-                app.marketplaceCatalog = data.catalog || []
-                app.communityMessage = data.message
-                app.communityFetchedAt = data.fetchedAt
+                if (app.communityMode !== "local") {
+                    app.marketplaceCatalog = data.catalog || []
+                    app.communityMessage = data.message
+                    app.communityFetchedAt = data.fetchedAt
+                    app.catalogStale = !!data.stale
+                }
             } catch (e) {
                 app.engagement = {}
                 app.verification = {}
-                app.communityMessage = "Marketplace counts unavailable. Refresh to retry."
+                app.catalogStale = true
+                app.communityMessage = "Marketplace unavailable. Refresh to retry."
             }
             if (app.communityRefreshPending) Qt.callLater(function() {
-                if (app.communityRefreshPending) app.loadCommunity()
+                if (app.communityRefreshPending) app.loadCommunity(app.pendingMode || "local")
             })
         }
     }
     Process {
         id: worker
+        property string input: ""
+        stdinEnabled: true
+        onStarted: { write(input + "\n"); input = "" }
         stdout: SplitParser { onRead: data => app.receiveWorkerLine(data) }
         stderr: SplitParser { onRead: data => app.errors += data + "\n" }
         onExited: exitCode => app.finish(exitCode)
@@ -345,14 +437,13 @@ Scope {
             }
         }
 
-        Shortcut { sequence: "Ctrl+F"; enabled: app.page === "library" || app.page === "updates" || app.page === "marketplace"; onActivated: { if (app.page === "marketplace") marketplaceView.focusSearch(); else search.forceActiveFocus() } }
-        Shortcut { sequence: "Ctrl+R"; enabled: app.page !== "settings"; onActivated: { if (app.page === "marketplace") app.loadCommunity(); else app.execute({action: "list"}) } }
+        Shortcut { sequence: "Ctrl+F"; enabled: !confirmDialog.opened && !marketplaceView.detailsOpen && ["library", "updates", "marketplace"].includes(app.page); onActivated: { if (app.page === "marketplace") marketplaceView.focusSearch(); else search.forceActiveFocus() } }
+        Shortcut { sequence: "Ctrl+R"; enabled: !confirmDialog.opened && !marketplaceView.detailsOpen && app.page !== "settings"; onActivated: { if (app.page === "marketplace") app.loadCommunity(); else app.execute({action: "list"}) } }
         Shortcut {
             sequence: "Escape"
+            enabled: !marketplaceView.detailsOpen && !confirmDialog.opened
             onActivated: {
-                if (marketplaceView.detailsOpen) marketplaceView.closeDetails()
-                else if (confirmDialog.opened) confirmDialog.close()
-                else if (search.activeFocus && search.text) search.text = ""
+                if (search.activeFocus && search.text) search.text = ""
                 else if (app.page === "marketplace" && marketplaceView.clearSearch()) return
                 else if (!app.busy) Qt.quit()
             }
@@ -427,7 +518,7 @@ Scope {
                     Layout.fillWidth: true
                     UI.Label { text: app.page === "settings" ? "Settings" : app.page === "marketplace" ? "Marketplace" : app.page === "updates" ? "Updates" : app.page === "activity" ? "Activity" : "My plugins"; font.pixelSize: 28; font.weight: Font.DemiBold }
                     Item { Layout.fillWidth: true }
-                    UI.ActionButton { objectName: "addPluginButton"; visible: app.page !== "settings"; text: "+  Add plugin"; primary: true; enabled: !app.busy; onClicked: app.confirmAction("install", null) }
+                    UI.ActionButton { objectName: "addPluginButton"; visible: app.page !== "settings"; text: "Add from URL…"; primary: app.page === "library"; enabled: !app.busy && !app.pendingInstall; onClicked: app.confirmAction("install", null) }
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -435,7 +526,7 @@ Scope {
                     visible: app.page !== "marketplace" && app.page !== "settings"
                     UI.Pill { visible: app.page !== "marketplace"; text: app.plugins.length + " installed"; ink: UI.StudioTheme.foreground }
                     UI.Pill { visible: app.page !== "marketplace"; text: app.enabledCount + " enabled"; ink: UI.StudioTheme.accent }
-                    UI.Pill { visible: app.page !== "marketplace"; text: app.availableIds.length + " updates"; ink: UI.StudioTheme.warning }
+                    UI.Pill { visible: app.page !== "marketplace"; text: app.updateCountLabel; ink: UI.StudioTheme.warning }
                     Item { Layout.fillWidth: true }
                     UI.ActionButton { text: "↻  Check updates"; enabled: !app.busy; onClicked: app.checkAllUpdates() }
                     UI.ActionButton { text: "Update all"; enabled: !app.busy && app.availableIds.length > 0; onClicked: app.confirmAction("updateAll", null) }
@@ -465,7 +556,7 @@ Scope {
                     UI.Filter { id: stateFilter; objectName: "stateFilter"; visible: app.page !== "updates"; model: ["Any status", "Enabled", "Disabled"]; implicitWidth: 125 }
                 }
                 RowLayout {
-                    visible: app.page === "library"
+                    visible: app.page === "library" && app.uninstallMode
                     Layout.fillWidth: true
                     spacing: 8
                     UI.ActionButton {
@@ -500,9 +591,24 @@ Scope {
                         Layout.fillHeight: true
                         spacing: 10
                         RowLayout {
+                            UI.ActionButton {
+                                id: manageButton
+                                objectName: "managePlugins"
+                                visible: app.page === "library" && !app.uninstallMode
+                                text: "Manage ▾"
+                                implicitHeight: 30
+                                enabled: !app.busy && app.removableVisible.length > 0
+                                onClicked: managementMenu.open()
+                                Menu {
+                                    id: managementMenu
+                                    y: manageButton.height
+                                    MenuItem { text: "Uninstall selected plugin…"; enabled: !!app.selected && !app.selected.firstParty; onTriggered: app.confirmAction("remove", app.selected) }
+                                    MenuItem { text: "Select multiple to uninstall…"; onTriggered: { app.uninstallIds = []; app.uninstallMode = true } }
+                                }
+                            }
                             UI.Label { text: app.page === "updates" ? "AVAILABLE UPDATES" : "INSTALLED PLUGINS"; color: UI.StudioTheme.muted; font.pixelSize: 9; font.letterSpacing: 1.5 }
                             Item { Layout.fillWidth: true }
-                            UI.Label { text: app.filtered.length + " shown"; color: UI.StudioTheme.muted; font.pixelSize: 11 }
+                            UI.Label { text: app.page === "library" ? app.filtered.length + " of " + app.plugins.length + " shown" : app.filtered.length + " shown"; color: UI.StudioTheme.muted; font.pixelSize: 11 }
                         }
                         ListView {
                             id: pluginList
@@ -521,14 +627,15 @@ Scope {
                                 Keys.onReturnPressed: app.selectedId = modelData.id
                                 Keys.onSpacePressed: app.selectedId = modelData.id
                                 width: pluginList.width - 10
-                                height: (app.page === "updates" ? 126 : 106) + (modelData.firstParty ? 0 : 24)
+                                height: app.page === "updates" ? 76 : 66
                                 radius: 10
                                 color: app.selectedId === modelData.id ? UI.StudioTheme.selected : rowMouse.containsMouse ? UI.StudioTheme.hover : UI.StudioTheme.surface
                                 border.color: activeFocus ? UI.StudioTheme.accent : app.selectedId === modelData.id ? UI.StudioTheme.accent : UI.StudioTheme.border
+                                Rectangle { width: 3; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; height: parent.height - 18; visible: app.selectedId === row.modelData.id; color: UI.StudioTheme.accent; radius: 2 }
                                 MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; onClicked: app.selectedId = row.modelData.id }
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.margins: 14
+                                    anchors.margins: 9
                                     spacing: 12
                                     Rectangle {
                                         implicitWidth: 38; implicitHeight: 38; radius: 10
@@ -539,10 +646,12 @@ Scope {
                                         Layout.fillWidth: true
                                         spacing: 4
                                         UI.Label { Layout.fillWidth: true; text: row.modelData.name; elide: Text.ElideRight; font.weight: Font.DemiBold }
-                                        UI.Label { Layout.fillWidth: true; text: row.modelData.firstParty ? "Built-in  ·  " + row.modelData.kinds.join(", ") : "Third-party  ·  " + row.modelData.version; color: UI.StudioTheme.muted; font.pixelSize: 10; elide: Text.ElideRight }
-                                        UI.Pill { visible: !row.modelData.firstParty; text: app.verificationFor(row.modelData)?.label || ""; ink: app.verificationColor(row.modelData); implicitHeight: 18 }
-                                        UI.Label { visible: !!app.communityFor(row.modelData); Layout.fillWidth: true; text: app.communityText(row.modelData); color: UI.StudioTheme.foreground; font.pixelSize: 11; elide: Text.ElideRight; Accessible.name: "Marketplace hearts and GitHub stars: " + text }
-                                        UI.Label { visible: !!app.checks[row.modelData.id]; Layout.fillWidth: true; text: app.checkLabel(row.modelData); color: app.checks[row.modelData.id]?.state === "error" ? UI.StudioTheme.danger : UI.StudioTheme.warning; font.pixelSize: 10; elide: Text.ElideRight }
+                                        UI.Label {
+                                            Layout.fillWidth: true
+                                            text: row.modelData.firstParty ? "Built-in  ·  " + row.modelData.kinds.join(", ") : [row.modelData.version, "Third-party", app.verificationFor(row.modelData)?.label].filter(Boolean).join("  ·  ")
+                                            color: UI.StudioTheme.muted; font.pixelSize: 11; elide: Text.ElideRight
+                                        }
+                                        UI.Label { visible: app.page === "updates"; Layout.fillWidth: true; text: app.checkLabel(row.modelData); color: UI.StudioTheme.accent; font.pixelSize: 11; elide: Text.ElideRight }
                                     }
                                     CheckBox {
                                         visible: app.uninstallMode && !row.modelData.firstParty
@@ -598,7 +707,7 @@ Scope {
                             anchors.top: parent.top
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.bottom: uninstallButton.visible ? uninstallButton.top : parent.bottom
+                            anchors.bottom: parent.bottom
                             anchors.margins: 20
                             clip: true
                             contentWidth: availableWidth
@@ -647,7 +756,7 @@ Scope {
                                 UI.Label {
                                     Layout.fillWidth: true
                                     visible: app.page !== "updates"
-                                    text: app.selected?.firstParty ? "Built-in plugins update together with Omarchy. They can be toggled here, but not uninstalled individually." : !app.selected?.managed ? "This plugin was installed locally. Replace its source files to update it." : "Installed commit: " + app.selected.revision + "\nLast check: " + app.lastChecked
+                                    text: app.selected?.firstParty ? "Built-in plugins update together with Omarchy. They can be toggled here, but not uninstalled individually." : !app.selected?.managed ? "This plugin was installed locally. Replace its source files to update it." : "Installed commit: " + app.selected.revision + "\nLast check: " + (app.checks[app.selectedId]?.checkedAt ? new Date(app.checks[app.selectedId].checkedAt).toLocaleString() : "Not checked")
                                     font.pixelSize: 11; color: UI.StudioTheme.muted; wrapMode: Text.WordWrap; lineHeight: 1.4
                                 }
                                 UI.Label { visible: !!app.selected?.gitError; Layout.fillWidth: true; text: "Git problem: " + (app.selected?.gitError || ""); color: UI.StudioTheme.danger; font.pixelSize: 11; wrapMode: Text.Wrap }
@@ -671,27 +780,7 @@ Scope {
                                 UI.Label { Layout.fillWidth: true; visible: app.selected?.canDisable === false; text: "A bar is always active. Enable a different bar to replace this one."; font.pixelSize: 11; color: UI.StudioTheme.muted; wrapMode: Text.WordWrap }
                             }
                         }
-                        Rectangle {
-                            visible: uninstallButton.visible
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: uninstallButton.top
-                            anchors.bottomMargin: 10
-                            height: 1
-                            color: UI.StudioTheme.border
-                        }
-                        UI.ActionButton {
-                            id: uninstallButton
-                            objectName: "uninstallPluginButton"
-                            anchors.left: parent.left
-                            anchors.bottom: parent.bottom
-                            anchors.margins: 20
-                            text: "Uninstall plugin…"
-                            danger: true
-                            visible: !!app.selected && !app.selected.firstParty && app.page !== "updates"
-                            enabled: !app.busy
-                            onClicked: app.confirmAction("remove", app.selected)
-                        }
+
                     }
                 }
                 ColumnLayout {
@@ -758,15 +847,20 @@ Scope {
                     Layout.fillHeight: true
                     catalog: app.marketplaceCatalog
                     installed: app.plugins
-                    busy: app.busy
+                    busy: app.busy || !!app.pendingInstall
                     loading: communityWorker.running || (!app.communityFetchedAt && app.busy && app.request.action === "list")
-                    loadMessage: app.communityMessage
+                    loadMessage: [app.communityMessage, app.catalogAgeLabel ? (app.catalogStale ? "Offline copy · " : app.catalogMinutes >= 15 ? "Cached · " : "") + app.catalogAgeLabel : ""].filter(Boolean).join("  ·  ")
+                    undiscovered: app.undiscovered
+                    onInventoryRequested: app.execute({action: "list"})
+                    inspectId: app.inspectId
+                    installNotice: app.installNotice
+                    onInspectRequested: app.inspectInstalled()
                     operation: app.request.action || ""
                     operationUrl: app.request.url || ""
                     onRefreshRequested: app.loadCommunity()
-                    onInstallRequested: (url, revision, warning) => {
-                        if (warning) app.confirmAction("marketInstall", {remote: url, revision: revision, warning: warning})
-                        else app.execute({action: "install", url: url, revision: revision})
+                    onInstallRequested: (url, revision, warning, listingId, observedCommit) => {
+                        if (warning) app.confirmAction("marketInstall", {remote: url, revision, warning, listingId, observedCommit})
+                        else app.execute({action: "install", url, revision, listingId, observedCommit})
                     }
                 }
                 ListView {
@@ -826,7 +920,8 @@ Scope {
                     Layout.fillWidth: true
                     Rectangle { implicitWidth: 6; implicitHeight: 6; radius: 3; color: app.failed ? UI.StudioTheme.danger : app.busy ? UI.StudioTheme.warning : UI.StudioTheme.accent }
                     UI.Label { Layout.fillWidth: true; text: app.status.replace(/\n/g, " · "); elide: Text.ElideRight; font.pixelSize: 11; color: app.failed ? UI.StudioTheme.danger : UI.StudioTheme.muted; UI.Tooltip { visible: statusHover.hovered; text: app.status } HoverHandler { id: statusHover } }
-                    UI.ActionButton { text: "Refresh"; visible: app.page !== "settings" && app.page !== "marketplace"; enabled: !app.busy; implicitHeight: 30; onClicked: app.execute({action: "list"}) }
+                    UI.ActionButton { text: "Inspect installed plugin"; visible: !!app.inspectId && app.page !== "library" && !marketplaceView.detailsOpen; onClicked: app.inspectInstalled() }
+                    UI.ActionButton { text: "Refresh"; visible: app.page !== "settings" && (app.page !== "marketplace" || !!app.pendingInstall || Object.keys(app.undiscovered).length > 0); enabled: !app.busy; implicitHeight: 30; onClicked: app.execute({action: "list"}) }
                 }
             }
         }
@@ -835,6 +930,9 @@ Scope {
 
         Popup {
             id: confirmDialog
+            property Item restoreItem: null
+            onOpened: (installUrl.visible ? installUrl : cancelDialogButton).forceActiveFocus(Qt.PopupFocusReason)
+            onClosed: { if (restoreItem && restoreItem.visible && restoreItem.enabled) restoreItem.forceActiveFocus(Qt.PopupFocusReason) }
             anchors.centerIn: parent
             width: 510
             padding: 26
@@ -864,6 +962,8 @@ Scope {
                 }
                 TextField {
                     id: installUrl
+                    KeyNavigation.tab: cancelDialogButton
+                    KeyNavigation.backtab: confirmButton.enabled ? confirmButton : cancelDialogButton
                     selectionColor: UI.StudioTheme.selected
                     selectedTextColor: UI.StudioTheme.foreground
                     visible: app.dialogAction === "install"
@@ -881,17 +981,23 @@ Scope {
                 UI.Label { visible: app.demo; text: "Preview only. Actions are disabled."; color: UI.StudioTheme.warning; font.pixelSize: 12 }
                 RowLayout {
                     Item { Layout.fillWidth: true }
-                    UI.ActionButton { text: "Cancel"; onClicked: confirmDialog.close() }
+                    UI.ActionButton {
+                        id: cancelDialogButton; text: "Cancel"; onClicked: confirmDialog.close()
+                        nextTabItem: confirmButton.enabled ? confirmButton : installUrl.visible ? installUrl : cancelDialogButton
+                        previousTabItem: installUrl.visible ? installUrl : confirmButton.enabled ? confirmButton : cancelDialogButton
+                    }
                     UI.ActionButton {
                         id: confirmButton
-                        text: (app.dialogAction === "install" || app.dialogAction === "marketInstall") ? "Install disabled" : app.dialogAction === "remove_many" ? "Uninstall " + app.pendingIds.length + " plugins" : app.dialogAction === "remove" ? "Uninstall plugin" : app.dialogAction === "enable" ? "Enable plugin" : app.dialogAction === "disable" ? "Disable plugin" : "Install updates"
+                        nextTabItem: installUrl.visible ? installUrl : cancelDialogButton
+                        previousTabItem: cancelDialogButton
+                        text: (app.dialogAction === "install" || app.dialogAction === "marketInstall") ? "Install plugin" : app.dialogAction === "remove_many" ? "Uninstall " + app.pendingIds.length + " plugins" : app.dialogAction === "remove" ? "Uninstall plugin" : app.dialogAction === "enable" ? "Enable plugin" : app.dialogAction === "disable" ? "Disable plugin" : "Install updates"
                         primary: app.dialogAction !== "remove" && app.dialogAction !== "remove_many"
                         danger: app.dialogAction === "remove" || app.dialogAction === "remove_many"
                         enabled: !app.demo && !app.busy && (app.dialogAction !== "install" || installUrl.text.trim().length > 0)
                         onClicked: {
                             let action = app.dialogAction
                             confirmDialog.close()
-                            if (action === "marketInstall") app.execute({action: "install", url: app.dialogTarget.remote, revision: app.dialogTarget.revision})
+                            if (action === "marketInstall") app.execute({action: "install", url: app.dialogTarget.remote, revision: app.dialogTarget.revision, listingId: app.dialogTarget.listingId, observedCommit: app.dialogTarget.observedCommit})
                             else if (action === "install") app.execute({action: "install", url: installUrl.text})
                             else if (action === "remove_many") app.execute({action: "remove_many", ids: app.pendingIds.slice()})
                             else if (action === "update" || action === "updateAll") app.execute({action: "update", ids: app.pendingIds, revisions: app.checkedRevisions(app.pendingIds)})

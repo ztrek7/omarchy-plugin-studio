@@ -21,6 +21,9 @@ class GitUpdates(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
+        state = patch.dict(os.environ, XDG_STATE_HOME=str(root / "state"))
+        state.start()
+        self.addCleanup(state.stop)
         self.remote = root / "upstream"
         self.remote.mkdir()
         git(self.remote, "init", "-b", "main")
@@ -138,6 +141,17 @@ class GitUpdates(unittest.TestCase):
                 backend.perform({"action": "remove", "id": "test.plugin"})
         self.assertTrue(self.checkout.exists())
         self.assertTrue(self.checkout.exists())
+
+    def test_incoming_filter_requires_manual_review_before_checkout(self):
+        (self.remote / ".gitattributes").write_text("*.txt filter=example\n")
+        (self.remote / "note.txt").write_text("fixture")
+        git(self.remote, "add", ".")
+        git(self.remote, "commit", "-m", "Attribute metadata")
+        before = git(self.checkout, "rev-parse", "HEAD")
+        reviewed = backend.check_one(self.item)["revision"]
+        with self.assertRaisesRegex(backend.OperationError, "Git filters"):
+            backend.update_reviewed(self.item, reviewed)
+        self.assertEqual(git(self.checkout, "rev-parse", "HEAD"), before)
 
     def test_update_installs_only_the_reviewed_commit(self):
         before = git(self.checkout, "rev-parse", "HEAD")

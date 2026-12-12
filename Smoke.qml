@@ -86,19 +86,11 @@ App {
             app.assertThat(app.filtered.length === 0, "empty search")
             search.text = ""
             app.selectedId = "example.weather"
-            let uninstall = app.find(app.windowItem, "uninstallPluginButton")
-            app.assertThat(!!uninstall && uninstall.visible && uninstall.enabled, "third-party uninstall is available")
-            let uninstallPosition = uninstall.mapToItem(app.windowItem, 0, 0)
-            app.assertThat(uninstallPosition.y >= 0 && uninstallPosition.y + uninstall.height <= app.windowItem.height, "uninstall is visible without scrolling long details")
-            uninstall.clicked()
-            app.assertThat(app.dialogAction === "remove" && app.dialogTarget.id === "example.weather", "uninstall requests confirmation for the selected plugin")
-            app.assertThat(app.dialogTitle() === "Uninstall Forecast?", "uninstall confirmation names the plugin")
+            let manage = app.find(app.windowItem, "managePlugins")
+            app.assertThat(manage.visible && manage.enabled, "management actions are reachable")
+            app.confirmAction("remove", app.selected)
+            app.assertThat(app.dialogTitle() === "Uninstall Forecast?", "uninstall confirmation names the selected plugin")
             app.dismissDialog()
-            app.selectedId = "omarchy.audio"
-            app.assertThat(!uninstall.visible, "built-in plugins have no uninstall button")
-            app.selectedId = "io.github.ztrek7.plugin-studio"
-            app.assertThat(uninstall.visible, "local non-Git plugins can be uninstalled")
-            app.selectedId = "example.weather"
             let selectUninstall = app.find(app.windowItem, "selectUninstallButton")
             let uninstallSelected = app.find(app.windowItem, "uninstallSelectedButton")
             selectUninstall.clicked()
@@ -192,6 +184,24 @@ App {
             app.refreshStatus = ""
             app.failed = false
             let market = app.marketView
+            let savedCatalog = app.marketplaceCatalog
+            let savedInstalled = app.plugins
+            let sample = Object.assign({}, savedCatalog[0], {id: "sample.primary", repo: "https://github.com/fixture/multi", name: "First"})
+            let sibling = Object.assign({}, sample, {id: "sample.sibling", name: "Second"})
+            app.marketplaceCatalog = [sample, sibling]
+            app.plugins = [{id: sample.id, remote: sample.repo, name: "First", firstParty: false, enabled: false, kinds: []}]
+            app.assertThat(market.isInstalled(sample) && !market.isInstalled(sibling), "shared repository preserves exact installation identity")
+            app.assertThat(market.repoKey("git@github.com:FIXTURE/Multi.git") === sample.repo
+                && market.repoKey("ssh://git@github.com/FIXTURE/Multi.git/") === sample.repo
+                && market.repoKey("https://example.org/FiXtUrE.git") === "https://example.org/FiXtUrE",
+                "repository keys preserve transport aliases and non-GitHub path case")
+            market.query = "sample.sibling"
+            app.assertThat(market.results.length === 1 && market.results[0].id === sibling.id, "find by listing ID")
+            market.query = "fixture/multi"
+            app.assertThat(market.results.length === 2, "find by repository")
+            market.query = ""
+            app.marketplaceCatalog = savedCatalog
+            app.plugins = savedInstalled
             app.assertThat(market.verifiedOnly && market.sortIndex === 0, "marketplace defaults to verified and most starred")
             app.assertThat(market.results[0].id === "notes" && market.results.length === 4, "verified filter excludes unverified high-star entries")
             market.toggleCategory("Appearance")
