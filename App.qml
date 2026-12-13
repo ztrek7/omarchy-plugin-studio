@@ -257,9 +257,9 @@ Scope {
         if (request.action === "install" && pendingInstall) pendingInstall.checkoutId = data.checkoutId || ""
         if (!data.ok || code !== 0) {
             let message = data.error || "Operation failed."
-            if (request.action === "list" && pendingInstall && refreshStatus) message = refreshStatus + " · Inventory refresh failed: " + message
+            if (request.action === "list" && refreshStatus) message = refreshStatus + " · Inventory refresh failed: " + message
             log(message, true)
-            if (request.action === "install") refreshedAfterChange(message, true)
+            if (request.action === "install" || request.action === "remove") refreshedAfterChange(message, true)
             return
         }
         let action = request.action

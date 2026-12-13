@@ -23,7 +23,15 @@ from pathlib import Path
 import backend_runtime as backend
 items = json.loads(Path(__file__).with_name("tests").joinpath("demo.json").read_text())["plugins"]
 items = [p for p in items if p["id"] in ("example.focus", "example.weather")]
-backend.inventory = lambda: items
+removed = Path(__file__).with_name("removed")
+backend.inventory = lambda: [p for p in items if p["id"] != "example.focus" or not removed.exists()]
+perform = backend.perform
+def simulate(request, progress=None):
+    if request.get("action") == "remove":
+        removed.touch()
+        raise backend.OperationError("Shell rescan failed. Recovery copy: saved")
+    return perform(request, progress)
+backend.perform = simulate
 def check(item):
     time.sleep(0.2 if item["id"] == "example.focus" else 1)
     return {"id": item["id"], "state": "available", "message": "Update available", "revision": "a" * 40}
@@ -73,9 +81,14 @@ App {
                     app.require(app.sawUpdate, "batch progress did not arrive before process exit")
                     app.require(app.failed && app.status.indexOf("1 failed") >= 0, "partial failure lost after refresh")
                     app.require(app.operationProgress === null, "terminal progress not cleared")
-                    console.log("PROGRESS INTEGRATION PASSED")
-                    Qt.quit()
+                    app.step = 3
+                    app.execute({action: "remove", id: "example.focus"})
                 }
+            } else if (app.step === 3 && !app.busy && app.request.action === "list") {
+                app.require(!app.plugins.some(p => p.id === "example.focus"), "removed plugin still listed")
+                app.require(app.failed && app.status.includes("Recovery copy: saved"), "lost partial removal error")
+                console.log("PROGRESS INTEGRATION PASSED")
+                Qt.quit()
             }
         }
     }

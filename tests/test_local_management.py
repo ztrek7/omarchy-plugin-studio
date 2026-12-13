@@ -46,6 +46,33 @@ class CatalogCache(unittest.TestCase):
         marketplace.load([], self.fetch, cache=self.cache, mode="refresh")
         self.assertEqual(len(self.calls), 4)
 
+    def test_window_open_before_upgrade_can_still_read_marketplace(self):
+        marketplace.load([], self.fetch, cache=self.cache)
+        # v0.2.3 keeps its window open during a self-update and passes inventory
+        # as its sole argument. A new window sends it on standard input.
+        record = marketplace.read_cache(self.cache)
+        env = dict(os.environ, XDG_CACHE_HOME=str(self.cache.parent))
+        marketplace.write_cache(self.cache.parent / "plugin-studio/catalog-v1.json", record)
+        offline_runner = ("import runpy, sys; from unittest.mock import patch; sys.argv = sys.argv[1:]; "
+                          "patch('urllib.request.urlopen', side_effect=OSError('offline')).start(); "
+                          "runpy.run_path(sys.argv[0], run_name='__main__')")
+        for arguments, payload in [(["[]"], ""), (["auto"], "[]\n")]:
+            with self.subTest(arguments=arguments):
+                result = subprocess.run([sys.executable, "-B", "-c", offline_runner, marketplace.__file__, *arguments],
+                                        env=env, input=payload, text=True, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["catalog"][0]["id"], self.row["id"])
+
+    def test_broken_optional_preview_keeps_listing_available_offline(self):
+        marketplace.load([], self.fetch, cache=self.cache)
+        self.row.update(version="1.1", previewImage="https://[incomplete")
+        refreshed = marketplace.load([], self.fetch, cache=self.cache)
+        offline = marketplace.load([], self.offline, cache=self.cache)
+        self.assertTrue(offline["stale"])
+        self.assertEqual(offline["catalog"], refreshed["catalog"])
+        row = offline["catalog"][0]
+        self.assertEqual((row["version"], row["image"], row["thumbnail"]), ("1.1", "", ""))
+
     def test_revoked_selection_never_reaches_a_mutator(self):
         with patch.object(marketplace, "fetch_json", side_effect=self.offline), patch.object(backend, "run") as run:
             with self.assertRaisesRegex(ValueError, "confirm"):

@@ -53,8 +53,11 @@ def image_url(value):
     """Only catalog-hosted raster previews; never local paths or arbitrary hosts."""
     if not isinstance(value, str):
         return ''
-    url = urljoin('https://plugins.omarchy.org/', value)
-    parsed = urlsplit(url)
+    try:
+        url = urljoin('https://plugins.omarchy.org/', value)
+        parsed = urlsplit(url)
+    except ValueError:
+        return ''
     if (parsed.netloc != 'plugins.omarchy.org' or parsed.scheme != 'https'
             or not parsed.path.startswith('/assets/img/')
             or not parsed.path.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif'))):
@@ -331,4 +334,12 @@ def project(installed, record, warnings, mode, stale):
 
 
 if __name__ == '__main__':
-    print(json.dumps(load(json.loads(sys.stdin.readline()), mode=sys.argv[1] if len(sys.argv) > 1 else 'auto', cache=cache_path())))
+    argument = sys.argv[1] if len(sys.argv) > 1 else 'auto'
+    if argument.lstrip().startswith('['):
+        # An already-open v0.2.3 window still uses the old helper interface.
+        installed = json.loads(argument)
+        mode = 'refresh'
+    else:
+        installed = json.loads(sys.stdin.readline())
+        mode = argument
+    print(json.dumps(load(installed, mode=mode, cache=cache_path())))
