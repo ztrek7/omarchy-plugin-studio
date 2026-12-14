@@ -130,12 +130,29 @@ Scope {
     readonly property int uncheckedCount: plugins.filter(p => p.managed && !checks[p.id]).length
     readonly property int checkErrorCount: plugins.filter(p => p.managed && checks[p.id]?.state === "error").length
     readonly property int enabledCount: plugins.filter(p => p.enabled).length
+    property string typeSelection: "All types"
+    readonly property var typeOptions: {
+        let kinds = []
+        for (let plugin of plugins)
+            for (let kind of plugin.kinds?.length ? plugin.kinds : ["Unknown"])
+                if (!kinds.includes(kind)) kinds.push(kind)
+        return ["All types"].concat(kinds.sort())
+    }
+    function resetFilters() {
+        search.text = ""
+        origin.currentIndex = 0
+        stateFilter.currentIndex = 0
+        typeSelection = "All types"
+    }
+    onTypeOptionsChanged: if (!typeOptions.includes(typeSelection)) typeSelection = "All types"
     readonly property var filtered: plugins.filter(function(p) {
         let q = search.text.toLowerCase()
         return (!q || (p.name + " " + p.id + " " + p.description).toLowerCase().indexOf(q) >= 0)
             && (page === "updates" || origin.currentIndex === 0 || (origin.currentIndex === 1 ? p.firstParty : !p.firstParty))
             && (page === "updates" || stateFilter.currentIndex === 0 || (stateFilter.currentIndex === 1 ? p.enabled : !p.enabled))
-            && (page !== "updates" || availableIds.indexOf(p.id) >= 0)
+            && (page !== "library" || typeSelection === "All types" || (p.kinds?.length ? p.kinds : ["Unknown"]).includes(typeSelection))
+            && (page !== "updates" || (updateView.currentIndex === 0 ? availableIds.includes(p.id)
+                : updateView.currentIndex === 1 ? checks[p.id]?.state === "error" : p.managed))
     })
     onPageChanged: {
         uninstallMode = false
@@ -155,8 +172,9 @@ Scope {
     function emptyMessage() {
         if (busy) return request.action === "check" ? "Checking for updates…" : "Loading…"
         if (plugins.length === 0) return "No plugins loaded.\nUse Refresh to reconnect to Omarchy."
-        if (page !== "updates" || availableIds.length > 0) return "No matching plugins.\nTry another search or filter."
-        if (checkErrorCount > 0) return "No available updates confirmed.\n" + checkErrorCount + " plugins could not be checked. See Activity."
+        if (page === "updates" && updateView.currentIndex === 1 && !checkErrorCount) return "No failed checks."
+        if (page !== "updates" || updateView.currentIndex !== 0 || availableIds.length > 0) return "No matching plugins.\nTry another search or filter."
+        if (checkErrorCount > 0) return "No available updates confirmed.\n" + checkErrorCount + " plugins could not be checked. Choose Failed checks for details."
         if (uncheckedCount > 0) return "Click Check updates to find available updates."
         return "No updates available."
     }
@@ -257,12 +275,15 @@ Scope {
         if (request.action === "install" && pendingInstall) pendingInstall.checkoutId = data.checkoutId || ""
         if (!data.ok || code !== 0) {
             let message = data.error || "Operation failed."
+            if (String(request.action).startsWith("bar_")) barEditor.notice = message
             if (request.action === "list" && refreshStatus) message = refreshStatus + " · Inventory refresh failed: " + message
             log(message, true)
             if (request.action === "install" || request.action === "remove") refreshedAfterChange(message, true)
             return
         }
         let action = request.action
+        if (action.startsWith("bar_")) { barEditor.load(data); status = data.message || "Layout loaded"; return }
+        if (action === "schedule_config") { scheduleOptions.reload(); log(data.message, false); return }
         if (action === "list") {
             let retained = {}
             data.plugins.forEach(p => {
@@ -271,6 +292,7 @@ Scope {
             })
             checks = retained
             plugins = data.plugins
+            restoreChecks()
             let key = JSON.stringify(plugins.map(p => [p.id, p.remote, p.commit, p.dirty]))
             if (!communityStarted || key !== lastInventoryKey) loadCommunity(communityStarted ? "local" : "auto")
             lastInventoryKey = key
@@ -357,6 +379,52 @@ Scope {
             refreshStatus = ""
         }
     }
+    property bool automaticChecks: false
+    property int checkHours: 6
+    property var scheduleState: ({})
+    readonly property var hourOptions: [1, 3, 6, 12, 24]
+    readonly property string scheduledSummary: scheduleState.at
+        ? (scheduleState.source || "") + " · " + new Date(scheduleState.at).toLocaleString() + " · " + (scheduleState.message || "") : "Not checked yet"
+    function restoreChecks() {
+        if (demo || !scheduleState.checks || scheduleState.status === "running") return
+        let next = Object.assign({}, checks)
+        for (let p of plugins) {
+            let result = scheduleState.checks[p.id]
+            let fingerprint = [p.commit, p.remote, p.dirty, p.gitError || ""]
+            if (result && p.managed && p.commit && JSON.stringify(result.fingerprint) === JSON.stringify(fingerprint)
+                    && (!next[p.id] || String(result.checkedAt) >= String(next[p.id].checkedAt)))
+                next[p.id] = result
+        }
+        checks = next
+    }
+    function setSchedule(enabled, hours) { execute({action:"schedule_config", enabled, hours}) }
+    FileView {
+        id: scheduleOptions
+        path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/plugin-studio/schedule.json"
+        watchChanges: true; printErrors: false
+        onFileChanged: reload()
+        onLoadFailed: { app.automaticChecks = false; app.checkHours = 6 }
+        onLoaded: {
+            try {
+                let value = JSON.parse(text())
+                app.automaticChecks = value.enabled === true
+                app.checkHours = app.hourOptions.includes(value.hours) ? value.hours : 6
+            } catch (_) { app.automaticChecks = false; app.checkHours = 6 }
+        }
+    }
+    FileView {
+        id: storedResults
+        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/plugin-studio/update-state.json"
+        watchChanges: true; printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try { app.scheduleState = JSON.parse(text()); if (!app.busy) app.restoreChecks() } catch (_) {}
+        }
+    }
+    Timer {
+        interval: 5000; repeat: true; running: !app.demo && (app.page === "settings" || app.page === "updates")
+        onTriggered: { storedResults.reload(); scheduleOptions.reload() }
+    }
     property string refreshStatus: ""
     property bool refreshFailed: false
 
@@ -438,12 +506,14 @@ Scope {
         }
 
         Shortcut { sequence: "Ctrl+F"; enabled: !confirmDialog.opened && !marketplaceView.detailsOpen && ["library", "updates", "marketplace"].includes(app.page); onActivated: { if (app.page === "marketplace") marketplaceView.focusSearch(); else search.forceActiveFocus() } }
-        Shortcut { sequence: "Ctrl+R"; enabled: !confirmDialog.opened && !marketplaceView.detailsOpen && app.page !== "settings"; onActivated: { if (app.page === "marketplace") app.loadCommunity(); else app.execute({action: "list"}) } }
+        Shortcut { sequence: "Ctrl+R"; enabled: !confirmDialog.opened && !marketplaceView.detailsOpen && app.page !== "settings"; onActivated: { if (app.page === "marketplace") app.loadCommunity(); else if (app.page === "bar") { if (!barEditor.dirty) barEditor.readRequested() } else app.execute({action: "list"}) } }
         Shortcut {
             sequence: "Escape"
             enabled: !marketplaceView.detailsOpen && !confirmDialog.opened
             onActivated: {
-                if (search.activeFocus && search.text) search.text = ""
+                if (app.page === "bar" && barEditor.dragging) barEditor.cancelDrag()
+                else if (app.page === "bar" && barEditor.dirty && !app.busy) barEditor.resetDraft()
+                else if (search.activeFocus && search.text) search.text = ""
                 else if (app.page === "marketplace" && marketplaceView.clearSearch()) return
                 else if (!app.busy) Qt.quit()
             }
@@ -475,7 +545,7 @@ Scope {
                     Item { Layout.preferredHeight: 24 }
                     Repeater {
                         model: [{key: "library", icon: "▦", name: "My plugins"}, {key: "marketplace", icon: "◈", name: "Marketplace"},
-                                {key: "updates", icon: "↻", name: "Updates"}, {key: "activity", icon: "≡", name: "Activity"},
+                                {key: "bar", icon: "☷", name: "Bar layout"}, {key: "updates", icon: "↻", name: "Updates"}, {key: "activity", icon: "≡", name: "Activity"},
                                 {key: "settings", icon: "󰒓", name: "Settings"}]
                         delegate: AbstractButton {
                             id: nav
@@ -516,14 +586,14 @@ Scope {
                 spacing: 18
                 RowLayout {
                     Layout.fillWidth: true
-                    UI.Label { text: app.page === "settings" ? "Settings" : app.page === "marketplace" ? "Marketplace" : app.page === "updates" ? "Updates" : app.page === "activity" ? "Activity" : "My plugins"; font.pixelSize: 28; font.weight: Font.DemiBold }
+                    UI.Label { text: app.page === "settings" ? "Settings" : app.page === "marketplace" ? "Marketplace" : app.page === "bar" ? "Bar layout" : app.page === "updates" ? "Updates" : app.page === "activity" ? "Activity" : "My plugins"; font.pixelSize: 28; font.weight: Font.DemiBold }
                     Item { Layout.fillWidth: true }
-                    UI.ActionButton { objectName: "addPluginButton"; visible: app.page !== "settings"; text: "Add from URL…"; primary: app.page === "library"; enabled: !app.busy && !app.pendingInstall; onClicked: app.confirmAction("install", null) }
+                    UI.ActionButton { objectName: "addPluginButton"; visible: app.page !== "settings" && app.page !== "bar"; text: "Add from URL…"; primary: app.page === "library"; enabled: !app.busy && !app.pendingInstall; onClicked: app.confirmAction("install", null) }
                 }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
-                    visible: app.page !== "marketplace" && app.page !== "settings"
+                    visible: app.page !== "marketplace" && app.page !== "settings" && app.page !== "bar"
                     UI.Pill { visible: app.page !== "marketplace"; text: app.plugins.length + " installed"; ink: UI.StudioTheme.foreground }
                     UI.Pill { visible: app.page !== "marketplace"; text: app.enabledCount + " enabled"; ink: UI.StudioTheme.accent }
                     UI.Pill { visible: app.page !== "marketplace"; text: app.updateCountLabel; ink: UI.StudioTheme.warning }
@@ -552,9 +622,23 @@ Scope {
                         selectByMouse: true
                         background: Rectangle { color: UI.StudioTheme.background; radius: 8; border.color: search.activeFocus ? UI.StudioTheme.accent : UI.StudioTheme.border }
                     }
+                    UI.Filter {
+                        id: updateView; objectName: "updateView"; visible: app.page === "updates"; Accessible.name: "Update results"
+                        model: ["Available updates", "Failed checks", "All repositories"]
+                    }
                     UI.Filter { id: origin; objectName: "origin"; currentIndex: 2; visible: app.page !== "updates"; model: ["All sources", "Built-in", "Third-party"] }
+                    UI.Filter {
+                        objectName: "typeFilter"; visible: app.page === "library"; implicitWidth: 134
+                        model: app.typeOptions; currentIndex: app.typeOptions.indexOf(app.typeSelection)
+                        Accessible.name: "Plugin type"; onActivated: index => app.typeSelection = app.typeOptions[index]
+                    }
                     UI.Filter { id: stateFilter; objectName: "stateFilter"; visible: app.page !== "updates"; model: ["Any status", "Enabled", "Disabled"]; implicitWidth: 125 }
                 }
+                UI.ActionButton {
+                    visible: app.page === "library" && app.plugins.length > 0 && app.filtered.length === 0
+                    text: "Clear filters"; onClicked: app.resetFilters()
+                }
+                UI.Label { visible: app.page === "updates" && !!app.scheduleState.at; text: app.scheduledSummary; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                 RowLayout {
                     visible: app.page === "library" && app.uninstallMode
                     Layout.fillWidth: true
@@ -606,7 +690,7 @@ Scope {
                                     MenuItem { text: "Select multiple to uninstall…"; onTriggered: { app.uninstallIds = []; app.uninstallMode = true } }
                                 }
                             }
-                            UI.Label { text: app.page === "updates" ? "AVAILABLE UPDATES" : "INSTALLED PLUGINS"; color: UI.StudioTheme.muted; font.pixelSize: 9; font.letterSpacing: 1.5 }
+                            UI.Label { text: app.page === "updates" ? updateView.currentText.toUpperCase() : "INSTALLED PLUGINS"; color: UI.StudioTheme.muted; font.pixelSize: 9; font.letterSpacing: 1.5 }
                             Item { Layout.fillWidth: true }
                             UI.Label { text: app.page === "library" ? app.filtered.length + " of " + app.plugins.length + " shown" : app.filtered.length + " shown"; color: UI.StudioTheme.muted; font.pixelSize: 11 }
                         }
@@ -677,7 +761,7 @@ Scope {
                                     }
                                     UI.ActionButton {
                                         text: "Update"
-                                        visible: app.page === "updates"
+                                        visible: app.page === "updates" && app.checks[row.modelData.id]?.state === "available"
                                         enabled: !app.busy
                                         onClicked: { app.selectedId = row.modelData.id; app.confirmAction("update", row.modelData) }
                                     }
@@ -752,10 +836,10 @@ Scope {
                                 }
                                 Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: UI.StudioTheme.border }
                                 UI.Label { visible: app.page !== "updates"; text: "UPDATES"; color: UI.StudioTheme.muted; font.pixelSize: 9; font.letterSpacing: 1.5 }
-                                UI.Label { visible: app.page !== "updates"; Layout.fillWidth: true; text: app.selected ? app.checkLabel(app.selected) : ""; color: UI.StudioTheme.warning; font.pixelSize: 12; wrapMode: Text.WordWrap }
+                                UI.Label { visible: !!app.selected; Layout.fillWidth: true; text: app.selected ? app.checkLabel(app.selected) : ""; color: UI.StudioTheme.warning; font.pixelSize: 12; wrapMode: Text.WordWrap }
                                 UI.Label {
                                     Layout.fillWidth: true
-                                    visible: app.page !== "updates"
+                                    visible: !!app.selected
                                     text: app.selected?.firstParty ? "Built-in plugins update together with Omarchy. They can be toggled here, but not uninstalled individually." : !app.selected?.managed ? "This plugin was installed locally. Replace its source files to update it." : "Installed commit: " + app.selected.revision + "\nLast check: " + (app.checks[app.selectedId]?.checkedAt ? new Date(app.checks[app.selectedId].checkedAt).toLocaleString() : "Not checked")
                                     font.pixelSize: 11; color: UI.StudioTheme.muted; wrapMode: Text.WordWrap; lineHeight: 1.4
                                 }
@@ -801,6 +885,25 @@ Scope {
                             spacing: 14
                             RowLayout {
                                 Layout.fillWidth: true
+                                UI.Label { Layout.fillWidth: true; text: "Automatic update checks" }
+                                UI.Toggle {
+                                    Accessible.role: Accessible.CheckBox; Accessible.checkable: true; Accessible.checked: value
+                                    objectName: "autoCheck"; Accessible.name: "Automatic update checks"; value: app.automaticChecks
+                                    enabled: !app.busy; onClicked: app.setSchedule(!value, app.checkHours)
+                                }
+                                UI.Filter {
+                                    objectName: "autoInterval"; Accessible.name: "Check interval"; enabled: !app.busy
+                                    model: app.hourOptions.map(h => h + (h === 1 ? " hour" : " hours"))
+                                    currentIndex: app.hourOptions.indexOf(app.checkHours)
+                                    onActivated: index => app.setSchedule(app.automaticChecks, app.hourOptions[index])
+                                }
+                            }
+                            UI.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: UI.StudioTheme.muted
+                                text: "When the Studio bar widget is loaded, checks contact installed Git remotes. Updates require your approval." }
+                            UI.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: app.scheduledSummary }
+                            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: UI.StudioTheme.border }
+                            RowLayout {
+                                Layout.fillWidth: true
                                 UI.Label { id: startLabel; text: "Page at startup"; Layout.fillWidth: true }
                                 UI.Filter {
                                     objectName: "startPageSetting"
@@ -838,6 +941,14 @@ Scope {
                         }
                     }
                     Item { Layout.fillHeight: true }
+                }
+                UI.BarLayout {
+                    id: barEditor; visible: app.page === "bar"; busy: app.busy; inventory: app.plugins
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    onReadRequested: if (app.page === "bar" && !app.demo) app.execute({action:"bar_read"})
+                    onBusyChanged: if (visible && !busy && !token && !notice && !app.demo)
+                        Qt.callLater(function() { if (barEditor.visible && !barEditor.token && !barEditor.notice) barEditor.readRequested() })
+                    onApplyRequested: draft => app.execute(draft)
                 }
                 MarketplaceView {
                     id: marketplaceView
@@ -921,7 +1032,7 @@ Scope {
                     Rectangle { implicitWidth: 6; implicitHeight: 6; radius: 3; color: app.failed ? UI.StudioTheme.danger : app.busy ? UI.StudioTheme.warning : UI.StudioTheme.accent }
                     UI.Label { Layout.fillWidth: true; text: app.status.replace(/\n/g, " · "); elide: Text.ElideRight; font.pixelSize: 11; color: app.failed ? UI.StudioTheme.danger : UI.StudioTheme.muted; UI.Tooltip { visible: statusHover.hovered; text: app.status } HoverHandler { id: statusHover } }
                     UI.ActionButton { text: "Inspect installed plugin"; visible: !!app.inspectId && app.page !== "library" && !marketplaceView.detailsOpen; onClicked: app.inspectInstalled() }
-                    UI.ActionButton { text: "Refresh"; visible: app.page !== "settings" && (app.page !== "marketplace" || !!app.pendingInstall || Object.keys(app.undiscovered).length > 0); enabled: !app.busy; implicitHeight: 30; onClicked: app.execute({action: "list"}) }
+                    UI.ActionButton { text: "Refresh"; visible: app.page !== "bar" && app.page !== "settings" && (app.page !== "marketplace" || !!app.pendingInstall || Object.keys(app.undiscovered).length > 0); enabled: !app.busy; implicitHeight: 30; onClicked: app.execute({action: "list"}) }
                 }
             }
         }

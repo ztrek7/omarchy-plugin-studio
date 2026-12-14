@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "io.github.ztrek7.plugin-studio",
   "name": "Plugin Studio",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "author": "ztrek7",
-  "description": "Browse, install, and update Omarchy plugins. Compare installed versions with verified marketplace snapshots.",
+  "description": "Browse and manage Omarchy plugins, arrange bar widgets, and check for updates.",
   "kinds": [
     "bar-widget",
     "panel"

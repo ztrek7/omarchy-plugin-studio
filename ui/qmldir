@@ -7,3 +7,5 @@ Toggle 1.0 Toggle.qml
 ScrollBar 1.0 ScrollBar.qml
 Tooltip 1.0 Tooltip.qml
 UpdateSummary 1.0 UpdateSummary.qml
+BarLayout 1.0 BarLayout.qml
+singleton UpdateTimer 1.0 UpdateTimer.qml

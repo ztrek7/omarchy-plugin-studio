@@ -46,7 +46,7 @@ def redact_remote_urls(text):
 def run(args, timeout=30, strip=True, binary=False):
     # Qt/Quickshell warns on stdout for LC_ALL=C, corrupting CLI JSON.
     # Keep deterministic command messages without abandoning UTF-8.
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_SSH_COMMAND="ssh -oBatchMode=yes -oConnectTimeout=15", LC_ALL="C.UTF-8")
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="/usr/bin/false", SSH_ASKPASS="/usr/bin/false", GCM_INTERACTIVE="never", GIT_SSH_COMMAND="ssh -oBatchMode=yes -oConnectTimeout=15", LC_ALL="C.UTF-8")
     # Kill the entire command tree on timeout, including Git children.
     with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=not binary,
@@ -221,6 +221,8 @@ def inventory():
             pass
         if not isinstance(manifest, dict):
             manifest = {}
+        kinds = manifest.get("kinds", item["kinds"])
+        item["kinds"] = list(dict.fromkeys(k for k in kinds if isinstance(k, str) and k.strip())) if isinstance(kinds, list) else []
         # An unusual ID is still listed, but never used to build a filesystem path.
         try:
             path = PLUGINS / valid_id(item["id"])
@@ -451,6 +453,18 @@ def perform(request, progress=None):
             "check": "Reading plugins to check…", "update": "Preparing updates…",
             "remove": "Checking plugin before uninstalling…",
             "enable": "Enabling plugin…", "disable": "Disabling plugin…"}.get(action, "Working…"))
+    if action in ("bar_read", "bar_apply"):
+        try:
+            import bar_layout
+        except ImportError as exc:
+            raise OperationError("Bar layout requires PyGObject and Gio (python-gobject on Omarchy).") from exc
+        try:
+            return bar_layout.handle(request, run)
+        except bar_layout.GLib.Error as exc:
+            raise OperationError(str(exc)) from exc
+    if action == "schedule_config":
+        import update_schedule
+        return update_schedule.configure(request)
     if action == "list":
         return {"plugins": inventory()}
     if action == "install":
@@ -490,6 +504,8 @@ def perform(request, progress=None):
             futures = {pool.submit(check_one, item): item for item in selected}
             for future in as_completed(futures):
                 result = future.result()
+                item = futures[future]
+                result["fingerprint"] = [item.get(k) for k in ("commit", "remote", "dirty", "gitError")]
                 result["checkedAt"] = datetime.now(timezone.utc).isoformat()
                 results[result["id"]] = result
                 report(f"Checked {len(results)} of {len(selected)} · {futures[future].get('name', result['id'])}",
@@ -563,12 +579,21 @@ def main():
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
                 raise OperationError("Unsafe operation lock in the runtime directory.")
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if request.get("action") not in ("list", "bar_read", "schedule_config"):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
+                if request.get("action") == "scheduled":
+                    return 0
                 raise OperationError("Another Plugin Studio operation is running. Try again when it finishes.")
             # Opt-in newline-delimited progress preserves the one-object CLI contract.
             progress = (lambda event: print(json.dumps(event), flush=True)) if request.get("stream") is True else None
-            result = perform(request, progress=progress)
+            if request.get("action") in ("scheduled", "check"):
+                import update_schedule
+                result = update_schedule.check(request, perform, progress=progress)
+                if request["action"] == "scheduled":
+                    return 0
+            else:
+                result = perform(request, progress=progress)
         print(json.dumps({"ok": True, **result}))
     except (OperationError, OSError, ValueError, KeyError, IndexError, TypeError) as exc:
         print(json.dumps({"ok": False, "error": str(exc), "checkoutId": getattr(exc, "checkout_id", "")}))
