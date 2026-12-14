@@ -59,7 +59,7 @@ App {
     }
 }''')
             for first in ("1", "0"):
-                env = dict(os.environ, XDG_CONFIG_HOME=str(work / "config"),
+                env = dict(os.environ, HOME=str(work), XDG_CONFIG_HOME=str(work / "config"), XDG_STATE_HOME=str(work / "state"),
                            XDG_RUNTIME_DIR=str(runtime), QML_IMPORT_PATH=str(imports),
                            QT_QPA_PLATFORM="offscreen", QT_QPA_PLATFORMTHEME="generic",
                            QT_QUICK_CONTROLS_STYLE="Basic", QT_QUICK_BACKEND="software",

@@ -105,7 +105,8 @@ App {
     }
 }
 """)
-            env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=str(work / "config"), XDG_RUNTIME_DIR=str(runtime),
+            env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=str(work / "config"),
+                       XDG_STATE_HOME=str(work / "state"), XDG_RUNTIME_DIR=str(runtime),
                        QML_IMPORT_PATH=temp, QT_QPA_PLATFORM="offscreen", QT_QPA_PLATFORMTHEME="generic",
                        QT_QUICK_CONTROLS_STYLE="Basic", QT_QUICK_BACKEND="software", PLUGIN_STUDIO_DEMO="0")
             result = subprocess.run(["quickshell", "-n", "-p", str(work / "Probe.qml")], env=env,
