@@ -6,7 +6,7 @@ Manage installed plugins, browse the Omarchy Marketplace, arrange bar widgets an
 
 ## Install
 
-Requires Omarchy Quattro with its shell and plugin commands (including `omarchy-plugin-catalog`), Quickshell, Qt 6 Quick Controls, Bash, Git, Python 3.11 or newer, and PyGObject with Gio for Bar layout. Run in an Omarchy terminal:
+Requires Omarchy Quattro with its shell and plugin commands (including `omarchy-plugin-catalog`), Quickshell, Qt 6 Quick Controls, Bash, Git, and Python 3.11 or newer. Bar layout saves to an existing file require Linux atomic file exchange on the configuration filesystem. Run in an Omarchy terminal:
 
 ```sh
 omarchy plugin add https://github.com/ztrek7/omarchy-plugin-studio --enable
@@ -32,7 +32,11 @@ Choose **Settings** in the sidebar to change the opening page or whether Marketp
 
 Select **Bar layout** to read the running Omarchy 4.6.1 bar configuration. Drag a row onto a widget or section end, including an empty section. For keyboard use, Tab to a row and press Up or Down, or choose a destination and activate **Move to end**. The center start/end regions and the tray drawer are separate destinations. **Reset** discards the draft. **Apply** writes the complete reordered entries and checks the running shell's response.
 
-Before applying, Studio saves the original user file in `$XDG_STATE_HOME/plugin-studio/bar-backups` (normally `~/.local/state/plugin-studio/bar-backups`) and checks the file and effective configuration again. If another editor changed the layout, reset and reload before retrying. For an unconfirmed write, inspect the recovery path shown in the window. A `shell-*.json` backup contains the exact previous user file. An `inherited-*.json` backup records the effective defaults when no user file existed. To restore inheritance, first preserve any subsequent edits to the user file, then move that file aside. Only an explicit Apply materializes an inherited layout as a user override.
+Before Apply, Studio keeps an exact pre-save copy in `$XDG_STATE_HOME/plugin-studio/bar-backups` (normally `~/.local/state/plugin-studio/bar-backups`). It rechecks the file and effective configuration. When there was no user file, Studio saves the effective defaults as `inherited-*.json` and creates the override only if the path is still free. To resume inheritance later, preserve subsequent edits and move the override aside.
+
+For an existing file, Studio exchanges a private, fully written replacement with `shell.json` in one filesystem operation. The actual displaced file stays under `~/.config/omarchy/.plugin-studio-recovery/shell-*.json`, with the same filename as the pre-save backup, including after a successful save. An editor holding the old file open can still write to that retained file. The new configuration and pre-save backup are owner-only. Linked paths and unsafe directories are refused. If exchange is unavailable, Studio leaves the existing file in place.
+
+Another editor can save at any time. Studio checks the displaced file against the reviewed original and confirms the new file with the shell. If either check fails, read the reported paths before retrying. The live path may already contain Studio’s layout or another editor’s later save. Close or finish any open editors, compare the **live file**, the **displaced entry** and the **pre-save backup**, then merge the wanted changes yourself. Studio never swaps a conflicting file back automatically. After an interrupted save, inspect both directories. A recovery slot for an existing file contains the proposed file before the exchange and the displaced entry after it. You can remove old recovery files after closing editors and checking their contents.
 
 ## Verification and updates
 

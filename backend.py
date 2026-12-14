@@ -454,14 +454,8 @@ def perform(request, progress=None):
             "remove": "Checking plugin before uninstalling…",
             "enable": "Enabling plugin…", "disable": "Disabling plugin…"}.get(action, "Working…"))
     if action in ("bar_read", "bar_apply"):
-        try:
-            import bar_layout
-        except ImportError as exc:
-            raise OperationError("Bar layout requires PyGObject and Gio (python-gobject on Omarchy).") from exc
-        try:
-            return bar_layout.handle(request, run)
-        except bar_layout.GLib.Error as exc:
-            raise OperationError(str(exc)) from exc
+        import bar_layout
+        return bar_layout.handle(request, run)
     if action == "schedule_config":
         import update_schedule
         return update_schedule.configure(request)
