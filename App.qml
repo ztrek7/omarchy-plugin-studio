@@ -124,7 +124,8 @@ Scope {
         return pendingIds.map(id => (plugins.find(p => p.id === id)?.name || id) + " (" + id + ")").join("\n")
     }
     property bool demo: Quickshell.env("PLUGIN_STUDIO_DEMO") === "1"
-    readonly property bool busy: worker.running
+    property bool processingResult: false
+    readonly property bool busy: processingResult || worker.running
     readonly property var selected: plugins.find(p => p.id === selectedId) || null
     readonly property var availableIds: plugins.filter(p => p.managed && checks[p.id] && checks[p.id].state === "available").map(p => p.id)
     readonly property int uncheckedCount: plugins.filter(p => p.managed && !checks[p.id]).length
@@ -208,6 +209,7 @@ Scope {
         status = data.action === "list" ? "Reading your plugins…" : data.action === "check" ? "Checking updates…" : "Working · " + data.action + "…"
         worker.command = ["python3", "-B", decodeURIComponent(Qt.resolvedUrl("backend.py").toString().replace(/^file:\/\//, ""))]
         worker.input = JSON.stringify(Object.assign({}, data, {stream: true}))
+        processingResult = true
         worker.running = true
     }
     function confirmAction(action, plugin) {
@@ -487,7 +489,9 @@ Scope {
         onStarted: { write(input + "\n"); input = "" }
         stdout: SplitParser { onRead: data => app.receiveWorkerLine(data) }
         stderr: SplitParser { onRead: data => app.errors += data + "\n" }
-        onExited: exitCode => app.finish(exitCode)
+        onExited: exitCode => {
+            try { app.finish(exitCode) } finally { app.processingResult = false }
+        }
     }
 
     FloatingWindow {

@@ -98,7 +98,8 @@ App {
             runtime.mkdir(mode=0o700)
             env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QPA_PLATFORMTHEME='generic',
                        QT_QUICK_CONTROLS_STYLE='Basic', QT_QUICK_BACKEND='software',
-                       PLUGIN_STUDIO_DEMO='1', XDG_RUNTIME_DIR=str(runtime))
+                       PLUGIN_STUDIO_DEMO='1', HOME=str(root), XDG_CONFIG_HOME=str(root/'config'),
+                       XDG_STATE_HOME=str(root/'state'), XDG_RUNTIME_DIR=str(runtime))
             result = subprocess.run(['quickshell', '-p', str(root / 'Probe.qml')], env=env,
                                     capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

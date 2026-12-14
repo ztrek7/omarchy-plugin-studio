@@ -6,6 +6,7 @@ import "."
 
 App {
     id: app
+    property bool clickedRow: false
     property int phase: 0
     property int ticks: 0
     property string capture: Quickshell.env("STUDIO_CAPTURE")
@@ -64,10 +65,15 @@ App {
                 app.resetFilters()
                 app.click(app.named("nav-bar")); app.phase++; break
             case 2:
-                if (!row) return
+                if (!row || row.width <= 1 || row.height <= 1) return
                 app.require(!editor.dirty && editor.groups.center.length === 1, "effective layout")
-                app.shot("layout")
-                app.click(row)
+                if (!app.clickedRow) {
+                    app.shot("layout")
+                    app.click(row)
+                    app.clickedRow = true
+                    return
+                }
+                app.require(row.activeFocus && editor.selected === row.modelData.key, "row took keyboard focus")
                 input.keyClick(Qt.Key_Down, 0, 5)
                 app.phase++; break
             case 3:
