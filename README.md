@@ -1,12 +1,12 @@
 # Plugin Studio
 
-Browse the Omarchy Marketplace, manage installed plugins, and compare updates with the versions on your machine.
+Manage installed plugins, browse the Omarchy Marketplace, arrange bar widgets and review updates.
 
-![Plugin Studio showing an example plugin inventory](preview.png)
+![Plugin Studio with the Bar layout editor open on an example configuration](preview.png)
 
 ## Install
 
-Requires Omarchy Quattro with its shell and plugin commands (including `omarchy-plugin-catalog`), Quickshell, Qt 6 Quick Controls, Bash, Git, and Python 3.11 or newer. Run in an Omarchy terminal:
+Requires Omarchy Quattro with its shell and plugin commands (including `omarchy-plugin-catalog`), Quickshell, Qt 6 Quick Controls, Bash, Git, Python 3.11 or newer, and PyGObject with Gio for Bar layout. Run in an Omarchy terminal:
 
 ```sh
 omarchy plugin add https://github.com/ztrek7/omarchy-plugin-studio --enable
@@ -23,6 +23,16 @@ If you used the earlier local build, disable its `local.plugin-gui` widget befor
 ## Settings
 
 Choose **Settings** in the sidebar to change the opening page or whether Marketplace starts with **Verified only** selected. Both preferences are saved for your user. You can still change the filter while browsing.
+
+**Automatic update checks** are off initially. Choose an interval of 1, 3, 6, 12 or 24 hours (initially 6). A loaded Studio bar widget checks installed Git remotes even with the window closed. Multiple monitors share a timer. Windows and background workers share the operation lock and the last full check. Opening the window alone does not start a scheduler. Failed attempts count toward the interval. Turning checks off stops future automatic checks; an in-flight check can finish. Apply updates explicitly in **Updates**, where you can also inspect failed checks and individual check times. Preferences and check results are private user files under the XDG config and state directories.
+
+**My plugins** combines the type, source, status and search filters. A plugin can match more than one manifest kind. Entries without a usable kind appear under **Unknown**.
+
+## Bar layout
+
+Select **Bar layout** to read the running Omarchy 4.6.1 bar configuration. Drag a row onto a widget or section end, including an empty section. For keyboard use, Tab to a row and press Up or Down, or choose a destination and activate **Move to end**. The center start/end regions and the tray drawer are separate destinations. **Reset** discards the draft. **Apply** writes the complete reordered entries and checks the running shell's response.
+
+Before applying, Studio saves the original user file in `$XDG_STATE_HOME/plugin-studio/bar-backups` (normally `~/.local/state/plugin-studio/bar-backups`) and checks the file and effective configuration again. If another editor changed the layout, reset and reload before retrying. For an unconfirmed write, inspect the recovery path shown in the window. A `shell-*.json` backup contains the exact previous user file. An `inherited-*.json` backup records the effective defaults when no user file existed. To restore inheritance, first preserve any subsequent edits to the user file, then move that file aside. Only an explicit Apply materializes an inherited layout as a user override.
 
 ## Verification and updates
 

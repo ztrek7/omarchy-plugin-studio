@@ -112,7 +112,7 @@
       "id": "io.github.ztrek7.plugin-studio",
       "name": "Plugin Studio",
       "description": "Browse, install, and update Omarchy plugins.",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "author": "ztrek7",
       "kinds": [
         "panel",

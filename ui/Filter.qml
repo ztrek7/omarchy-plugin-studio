@@ -10,6 +10,7 @@ ComboBox {
     rightPadding: 28
     contentItem: Label {
         color: StudioTheme.foreground
+        textFormat: Text.PlainText
         text: root.displayText
         verticalAlignment: Text.AlignVCenter
         font.pixelSize: 12
@@ -27,7 +28,7 @@ ComboBox {
         required property int index
         width: root.width
         highlighted: root.highlightedIndex === index
-        contentItem: Label { color: StudioTheme.foreground; text: option.modelData; font.pixelSize: 12 }
+        contentItem: Label { color: StudioTheme.foreground; textFormat: Text.PlainText; text: option.modelData; font.pixelSize: 12 }
         background: Rectangle { color: option.highlighted ? StudioTheme.selected : StudioTheme.surface; radius: 6 }
     }
     popup: Popup {
