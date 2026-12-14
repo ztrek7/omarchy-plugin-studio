@@ -97,7 +97,12 @@ App {
                 app.require(editor.groups.centerEnd[0]?.key === "left/0" && editor.dirty, "drop into empty section")
                 app.click(app.named("layoutApply")); app.phase++; break
             case 8:
-                app.require(!editor.dirty && editor.notice.includes("Backup:"), "verified Apply: " + editor.notice)
+                if (Quickshell.env("LATE_BAR_EDIT") === "1") {
+                    app.require(app.failed && editor.dirty && editor.notice.includes("Save conflict") &&
+                        editor.notice.includes(".plugin-studio-recovery/"), "conflict and recovery path visible")
+                } else {
+                    app.require(!editor.dirty && editor.notice.includes("Backup:"), "verified Apply: " + editor.notice)
+                }
                 app.click(app.named("nav-settings")); app.phase++; break
             case 9:
                 app.require(!app.automaticChecks && app.checkHours === 6, "opt-in defaults")
